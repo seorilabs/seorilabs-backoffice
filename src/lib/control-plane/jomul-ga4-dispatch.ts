@@ -14,7 +14,8 @@ export interface JomulGa4Slot {
 
 export type JomulGa4Result =
   | { status: "dispatching" | "readback_required" }
-  | { status: "dispatched" | "failed"; runId: number }
+  | { status: "dispatched"; runId: number }
+  | { status: "failed"; runId: number; reason?: "duplicate_runs" }
   | { status: "completed"; runId: number; artifactId: number };
 
 export function jomulGa4Date(now: Date) {

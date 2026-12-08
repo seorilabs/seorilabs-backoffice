@@ -8,6 +8,14 @@ import { verifyStaticToken } from "@/lib/security";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+function ga4Failure(error: unknown) {
+  const code = error instanceof Error && /^(JOMUL_GA4|FLEET_GITHUB)_[A-Z_]+$/u.test(error.message)
+    ? error.message
+    : "JOMUL_GA4_RUNTIME_ERROR";
+  console.warn("JOMUL_GA4_VZYX", { status: "error", code });
+  return { status: "error", code } as const;
+}
+
 export async function POST(request: Request) {
   if (!verifyStaticToken(request.headers.get("x-admin-token"), process.env.INTERNAL_ADMIN_TOKEN)) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
@@ -20,15 +28,15 @@ export async function POST(request: Request) {
         return NextResponse.json({ ok: false, ga4 }, { status: 409 });
       }
       return NextResponse.json({ ok: true, ga4 });
-    } catch {
-      return NextResponse.json({ ok: false, ga4: { status: "error" } }, { status: 500 });
+    } catch (error) {
+      return NextResponse.json({ ok: false, ga4: ga4Failure(error) }, { status: 500 });
     }
   }
   await requeueExpiredLeases(now);
   const [result, ga4] = await Promise.all([
     reconcileAutomationScheduler({ now }),
-    runJomulGa4Dispatch(now, false).catch(() => ({ status: "error" } as const)),
+    runJomulGa4Dispatch(now, false).catch(ga4Failure),
   ]);
-  if (ga4.status !== "outside_window") console.info("JOMUL_GA4_VZYX", ga4);
+  if (ga4.status !== "outside_window" && ga4.status !== "error") console.info("JOMUL_GA4_VZYX", ga4);
   return NextResponse.json({ ok: true, result, ga4 });
 }

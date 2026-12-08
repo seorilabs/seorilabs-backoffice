@@ -68,7 +68,9 @@ async function readRun(target: JomulGa4Target, key: string, runId?: number): Pro
       && run.actor?.login === "seorilabs-backoffice[bot]"
       && jomulGa4Date(new Date(run.created_at)) === key.slice(-10)
     ));
-    if (matches.length > 1) throw Error("JOMUL_GA4_DUPLICATE_RUN");
+    if (matches.length > 1) {
+      return { status: "failed", runId: matches[0].id, reason: "duplicate_runs" };
+    }
     const run = matches[0];
     if (!run) return null;
     if (run.status !== "completed") return { status: "dispatched", runId: run.id };
@@ -95,7 +97,7 @@ async function createRun(target: JomulGa4Target, key: string) {
     }
     const response = await client.request("POST /repos/{owner}/{repo}/actions/workflows/{workflow_id}/dispatches", {
       owner, repo, workflow_id: workflowFile, ref, inputs: { dispatch_key: key },
-      headers: { "X-GitHub-Api-Version": "2026-03-10" },
+      return_run_details: true,
     });
     const runId = (response.data as { workflow_run_id?: unknown } | undefined)?.workflow_run_id;
     if (typeof runId !== "number" || !Number.isSafeInteger(runId) || runId <= 0) {
