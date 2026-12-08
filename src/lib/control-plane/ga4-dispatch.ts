@@ -68,7 +68,7 @@ export function ga4Slot(app: Ga4Target, config: Ga4Config, now: Date, manual: bo
 interface Ga4RunIdentity {
   workflow_id: number;
   event: string;
-  head_branch: string;
+  head_branch: string | null;
   display_title: string;
   actor?: { login: string } | null;
   created_at: string;

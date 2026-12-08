@@ -62,6 +62,7 @@ test("실행이 저장소의 키, 워크플로, 앱, main과 같은 한국 날�
   assert.equal(matchesGa4Run("bloomhand", 5678, key, run), false);
   assert.equal(matchesGa4Run("bloomhand", 1234, key, { ...run, event: "schedule" }), false);
   assert.equal(matchesGa4Run("bloomhand", 1234, key, { ...run, head_branch: "feature/other" }), false);
+  assert.equal(matchesGa4Run("bloomhand", 1234, key, { ...run, head_branch: null }), false);
   assert.equal(matchesGa4Run("bloomhand", 1234, key, { ...run, actor: { login: "operator" } }), false);
   assert.equal(matchesGa4Run("bloomhand", 1234, key, { ...run, created_at: "2026-12-08T14:59:59Z" }), false);
 });
