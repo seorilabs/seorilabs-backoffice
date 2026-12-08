@@ -399,8 +399,15 @@ spec:
               mountPath: /tmp
             - name: next-cache
               mountPath: /app/.next/cache
+            - name: jomul-ga4-dispatch
+              mountPath: /var/run/config/jomul-ga4-dispatch
+              readOnly: true
       volumes:
         - name: tmp
           emptyDir: {}
         - name: next-cache
           emptyDir: {}
+        - name: jomul-ga4-dispatch
+          configMap:
+            name: jomul-ga4-dispatch
+            optional: true
