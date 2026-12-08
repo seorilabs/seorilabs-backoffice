@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "level": "L1",
+  "baseline": "ca7db1be65ae90e24663332cca41e669593359cb",
+  "changedFeatures": [
+    "automation-monitoring",
+    "fleet-automation-project-and-agent-queue"
+  ],
+  "environments": [
+    "dev"
+  ],
+  "redesign": false,
+  "foundationRerun": false,
+  "floorOverrides": [],
+  "release": {
+    "markets": [
+      "service"
+    ],
+    "until": "public"
+  }
+}

@@ -402,6 +402,9 @@ spec:
             - name: jomul-ga4-dispatch
               mountPath: /var/run/config/jomul-ga4-dispatch
               readOnly: true
+            - name: ga4-dispatch
+              mountPath: /var/run/config/ga4-dispatch
+              readOnly: true
       volumes:
         - name: tmp
           emptyDir: {}
@@ -410,4 +413,8 @@ spec:
         - name: jomul-ga4-dispatch
           configMap:
             name: jomul-ga4-dispatch
+            optional: true
+        - name: ga4-dispatch
+          configMap:
+            name: ga4-dispatch
             optional: true
