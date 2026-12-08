@@ -7,15 +7,11 @@ import { getFleetScopedGithubTokenIssuer, type Octokit } from "@/lib/github/app"
 import { withFleetScopedGithubClient } from "@/lib/github/scoped-installation-client";
 import { prisma } from "@/lib/prisma";
 
-import { jomulGa4Date, jomulGa4Slot, reconcileJomulGa4, type JomulGa4Result } from "./jomul-ga4-dispatch";
+import { ga4Slot, ga4Targets, matchesGa4Run, reconcileGa4, type Ga4Result, type Ga4Target } from "./ga4-dispatch";
 
 const owner = "seorilabs";
-const repo = "jomul";
 const workflowFile = "ga4-aggregate.yml";
 const ref = "main";
-const definitionKey = "jomul-ga4-vzyx";
-const marker = "Jomul GA4 aggregate [";
-const configPath = "/var/run/config/jomul-ga4-dispatch/config.json";
 const configSchema = z.object({
   daily: z.boolean().optional(),
   manualDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/u).optional(),
@@ -23,18 +19,18 @@ const configSchema = z.object({
   repositoryId: z.number().int().positive().safe().optional(),
   workflowId: z.number().int().positive().safe().optional(),
 }).strict();
-type JomulGa4Target = { repositoryId: number; workflowId: number };
+type Ga4TargetIds = { repositoryId: number; workflowId: number };
 
-async function readConfig() {
+async function readConfig(repo: Ga4Target) {
   try {
-    return configSchema.parse(JSON.parse(await readFile(configPath, "utf8")));
+    return configSchema.parse(JSON.parse(await readFile(ga4Targets[repo].configPath, "utf8")));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
-    throw new Error("JOMUL_GA4_CONFIG_INVALID");
+    throw new Error("GA4_CONFIG_INVALID");
   }
 }
 
-async function github<T>(target: JomulGa4Target, execute: (client: Octokit) => Promise<T>) {
+async function github<T>(repo: Ga4Target, target: Ga4TargetIds, execute: (client: Octokit) => Promise<T>) {
   const { issuer, installationId } = await getFleetScopedGithubTokenIssuer({
     disableAutomaticRetries: true,
     requestFetch: (input, init) => {
@@ -53,21 +49,14 @@ async function github<T>(target: JomulGa4Target, execute: (client: Octokit) => P
   });
 }
 
-async function readRun(target: JomulGa4Target, key: string, runId?: number): Promise<JomulGa4Result | null> {
-  return github(target, async (client) => {
+async function readRun(repo: Ga4Target, target: Ga4TargetIds, key: string, runId?: number): Promise<Ga4Result | null> {
+  return github(repo, target, async (client) => {
     const runs = runId
       ? [(await client.rest.actions.getWorkflowRun({ owner, repo, run_id: runId })).data]
       : (await client.rest.actions.listWorkflowRuns({
           owner, repo, workflow_id: workflowFile, event: "workflow_dispatch", branch: ref, per_page: 30,
         })).data.workflow_runs;
-    const matches = runs.filter((run) => (
-      run.workflow_id === target.workflowId
-      && run.event === "workflow_dispatch"
-      && run.head_branch === ref
-      && run.display_title === marker + key + "]"
-      && run.actor?.login === "seorilabs-backoffice[bot]"
-      && jomulGa4Date(new Date(run.created_at)) === key.slice(-10)
-    ));
+    const matches = runs.filter((run) => matchesGa4Run(repo, target.workflowId, key, run));
     if (matches.length > 1) {
       return { status: "failed", runId: matches[0].id, reason: "duplicate_runs" };
     }
@@ -77,7 +66,7 @@ async function readRun(target: JomulGa4Target, key: string, runId?: number): Pro
     if (run.conclusion !== "success") return { status: "failed", runId: run.id };
     const artifacts = await client.rest.actions.listWorkflowRunArtifacts({ owner, repo, run_id: run.id });
     const artifact = artifacts.data.artifacts.find((item) => (
-      item.name === "jomul-ga4"
+      item.name === repo + "-ga4"
       && !item.expired
       && item.workflow_run?.id === run.id
       && item.workflow_run.repository_id === target.repositoryId
@@ -89,11 +78,11 @@ async function readRun(target: JomulGa4Target, key: string, runId?: number): Pro
   });
 }
 
-async function createRun(target: JomulGa4Target, key: string) {
-  return github(target, async (client) => {
+async function createRun(repo: Ga4Target, target: Ga4TargetIds, key: string) {
+  return github(repo, target, async (client) => {
     const workflow = await client.rest.actions.getWorkflow({ owner, repo, workflow_id: workflowFile });
     if (workflow.data.id !== target.workflowId || workflow.data.path !== ".github/workflows/" + workflowFile) {
-      throw Error("JOMUL_GA4_WORKFLOW_SCOPE_INVALID");
+      throw Error("GA4_WORKFLOW_SCOPE_INVALID");
     }
     const response = await client.request("POST /repos/{owner}/{repo}/actions/workflows/{workflow_id}/dispatches", {
       owner, repo, workflow_id: workflowFile, ref, inputs: { dispatch_key: key },
@@ -101,18 +90,19 @@ async function createRun(target: JomulGa4Target, key: string) {
     });
     const runId = (response.data as { workflow_run_id?: unknown } | undefined)?.workflow_run_id;
     if (typeof runId !== "number" || !Number.isSafeInteger(runId) || runId <= 0) {
-      throw Error("JOMUL_GA4_RUN_ID_UNAVAILABLE");
+      throw Error("GA4_RUN_ID_UNAVAILABLE");
     }
     return runId;
   });
 }
 
-export async function runJomulGa4Dispatch(now: Date, manual: boolean) {
-  const config = await readConfig();
-  const slot = jomulGa4Slot(config, now, manual);
+export async function runGa4Dispatch(repo: Ga4Target, now: Date, manual: boolean) {
+  const config = await readConfig(repo);
+  const slot = ga4Slot(repo, config, now, manual);
   if (!slot) return { status: "outside_window" } as const;
-  if (!config.repositoryId || !config.workflowId) throw Error("JOMUL_GA4_TARGET_NOT_CONFIGURED");
+  if (!config.repositoryId || !config.workflowId) throw Error("GA4_TARGET_NOT_CONFIGURED");
   const target = { repositoryId: config.repositoryId, workflowId: config.workflowId };
+  const definitionKey = repo + "-ga4-vzyx";
 
   const definition = await prisma.automationDefinition.upsert({
     where: { key: definitionKey },
@@ -121,10 +111,10 @@ export async function runJomulGa4Dispatch(now: Date, manual: boolean) {
     select: { id: true, template: true, enabled: true, schedule: true, agentKind: true },
   });
   if (definition.template !== definitionKey || definition.enabled || definition.schedule || definition.agentKind) {
-    throw Error("JOMUL_GA4_DEFINITION_SCOPE_INVALID");
+    throw Error("GA4_DEFINITION_SCOPE_INVALID");
   }
   const idempotencyKey = "ga4-dispatch:" + target.repositoryId + ":" + slot.key;
-  const result = await reconcileJomulGa4(slot, {
+  const result = await reconcileGa4(repo, slot, {
     async reserve() {
       const initial = { status: "dispatching" } as const;
       try {
@@ -145,12 +135,12 @@ export async function runJomulGa4Dispatch(now: Date, manual: boolean) {
         const existing = await prisma.automationOccurrence.findUniqueOrThrow({
           where: { idempotencyKey }, select: { definitionId: true, result: true },
         });
-        if (existing.definitionId !== definition.id || !existing.result) throw Error("JOMUL_GA4_OCCURRENCE_SCOPE_INVALID");
-        return { created: false, previous: existing.result as JomulGa4Result };
+        if (existing.definitionId !== definition.id || !existing.result) throw Error("GA4_OCCURRENCE_SCOPE_INVALID");
+        return { created: false, previous: existing.result as Ga4Result };
       }
     },
-    async dispatch() { return createRun(target, slot.key); },
-    async readback(runId) { return readRun(target, slot.key, runId); },
+    async dispatch() { return createRun(repo, target, slot.key); },
+    async readback(runId) { return readRun(repo, target, slot.key, runId); },
     async save(result) {
       const terminal = result.status === "completed" || result.status === "failed";
       await prisma.automationOccurrence.updateMany({
