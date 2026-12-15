@@ -41,7 +41,7 @@ async function main() {
   };
   const local = async (id: string, status: string, minute: number) => ingestBatchResults({ kind: "local", run: {
     id, name: "book-sales-kdp", status, startedAt: new Date(at(minute)).toISOString(), completedAt: new Date(at(minute) + 30000).toISOString(),
-    expected: 3, verified: status === "succeeded" ? 3 : 0, ...(status === "failed" ? { errorCode: "KDP_ARCHIVE_FAILED" } : {}),
+    expected: 3, verified: status === "succeeded" ? 3 : 0, ...(status === "failed" ? { errorCode: "KDP_DOWNLOAD_FAILED" } : {}),
   } }, new Date(at(minute + 1)));
   const first = "11111111-1111-4111-8111-111111111111";
   const second = "22222222-2222-4222-8222-222222222222";

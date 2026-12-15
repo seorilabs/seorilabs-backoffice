@@ -2,6 +2,7 @@
 
 | 날짜 | 설계와 승인 | 실행 |
 | --- | --- | --- |
+| 2026-12-16 | [순위보고 복구, KDP의 NAS 보관 제거, 실패 재알림](2026-12-16-rank-report-memory-and-kdp/design.md) — 사용자 “1. 진행해라. 2. NAS 보관은 필요없다. 진행해라”, L1 개발 환경과 운영 배포·수집기 교체 | [#602](https://github.com/seorilabs/seorilabs-backoffice/issues/602) |
 | 2026-11-18 | [광고 보상과 결제 푸시의 첫 줄 보정](2026-11-18-slack-operational-preview/design.md) — 사용자 “메시지를 다시 보정하자”, 이어 “배포도 해”, L1 서비스 개발 환경과 운영 배포 | [#593](https://github.com/seorilabs/seorilabs-backoffice/issues/593) |
 | 2026-11-17 | [주간 지표 점검 발송 재개와 밀린 분석 실행 정리](2026-11-17-weekly-insight-worker/design.md) — 사용자 선택 (a) “워커가 주간 신호도 처리, 쌓인 오래된 실행은 취소”, L1 개발 환경과 운영 배포 | [#590](https://github.com/seorilabs/seorilabs-backoffice/issues/590) |
 | 2026-11-17 | [앱인토스 콘솔 수집의 활동 0과 실패 구분](2026-11-17-ait-console-empty-days/design.md) — 사용자 “실패원인 확인하고 고치자”, 행 부재를 활동 0과 집계 대기로 구분, L1 개발 환경과 운영 배포·과거 칸 재조회 | [#589](https://github.com/seorilabs/seorilabs-backoffice/issues/589) |

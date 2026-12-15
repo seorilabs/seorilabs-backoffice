@@ -6,11 +6,11 @@
 
 - `shared/browser-login/kdp-wellknowngeek`와 `shared/backoffice/operator`가 활성 상태여야 한다. 원본은 `~/.config/seorilabs`이며 비밀값과 쿠키를 서버로 복사하지 않는다.
 - `~/.agent/scripts/agent_browser.py`, 공용 Playwright Python과 로그인된 KDP 전용 Edge가 필요하다. 최초 인증과 추가 인증은 브라우저 세션 스킬로 처리한다. 예약 실행은 비밀번호나 인증번호를 반복 제출하지 않는다.
-- NAS의 `/Volumes/Data/Backup/agent-artifacts`가 연결돼 있어야 한다. 원본은 `book-sales/<UTC 날짜>/<SHA-256>.xlsx`에 저장하고 크기와 해시를 확인한 뒤 로컬 다운로드를 삭제한다.
+- 원본 XLSX는 보관하지 않는다. 해시를 계산하고 내용을 읽은 뒤 로컬 다운로드를 지우며, 서버에는 정규화한 판매 행과 원본 해시를 저장한다. 원본이 필요하면 KDP에서 같은 기간을 다시 내려받는다.
 
 ```bash
 PY=~/.local/share/seorilabs/playwright/venv/bin/python
-# 실제 다운로드와 파싱, NAS 보관. 서버 전송은 하지 않는다.
+# 실제 다운로드와 파싱. 서버 전송은 하지 않는다.
 $PY scripts/book-sales/collect.py --since 2026-10 --dry-run
 # 초기 이력. 시작 월부터 현재 월까지 수집한다.
 $PY scripts/book-sales/collect.py --since 2026-01
@@ -43,7 +43,7 @@ API는 `GET /api/admin/book-sales?month=YYYY-MM`과 `POST /api/admin/book-sales`
 
 로컬 마지막 결과는 `~/.local/state/seorilabs/book-sales/last-result.json`에 남고 launchd 로그는 `~/Library/Logs/Seorilabs/book-sales*.log`에 남는다. KDP 인증과 다운로드 실패는 서버 수집 이력에 기록한다. 서버 자체에 연결할 수 없으면 로컬 실패 상태만 남는다. 현재 월과 최근 두 달의 성공 관측이 36시간보다 오래됐으면 조회 상태가 `stale`이다.
 
-`KDP_AUTH_REQUIRED`가 발생하면 자기 독립 Edge에서 등록 계정을 확인하고 재인증한 뒤 같은 수집기를 다시 실행한다. 비밀번호 거부, 보안키, CAPTCHA를 우회하거나 세션 쿠키를 다른 프로필로 복사하지 않는다. NAS 오류면 원본을 삭제하지 않으며 NAS 연결을 복구한 뒤 수집한다. 실패한 다운로드의 원본이 로컬 세션에 남았는지도 확인해 NAS 이관 후 정리한다.
+`KDP_AUTH_REQUIRED`가 발생하면 자기 독립 Edge에서 등록 계정을 확인하고 재인증한 뒤 같은 수집기를 다시 실행한다. 비밀번호 거부, 보안키, CAPTCHA를 우회하거나 세션 쿠키를 다른 프로필로 복사하지 않는다.
 
 중단은 `launchctl bootout gui/$(id -u)/xyz.seorilabs.book-sales`로 이 작업만 해제한다. 보고서 이력과 다른 브라우저 작업은 보존한다. 다음 자연 예약 실행은 실제 실행 뒤 별도로 확인한다.
 

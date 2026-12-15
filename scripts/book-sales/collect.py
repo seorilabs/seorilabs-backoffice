@@ -6,7 +6,6 @@ import hashlib
 import json
 import os
 import shlex
-import shutil
 import sys
 import uuid
 from datetime import date, datetime, timezone, timedelta
@@ -19,7 +18,6 @@ from zoneinfo import ZoneInfo
 from kdp_report import parse_report, ReportError
 
 ACCOUNT = 'kdp-wellknowngeek'
-ARTIFACT_ROOT = Path('/Volumes/Data/Backup/agent-artifacts')
 MAX_API_BYTES = 24 * 1024 * 1024
 
 
@@ -41,23 +39,12 @@ def month_windows(today, since=None):
     return result
 
 
-def archive_report(path, now, root=ARTIFACT_ROOT):
-    if not root.is_dir(): raise CollectError('KDP_ARCHIVE_FAILED')
-    data = path.read_bytes()
+def read_download(path):
+    """원본은 보관하지 않는다. 파싱 결과와 관계없이 로컬 다운로드를 지운다."""
+    try: data = path.read_bytes()
+    finally: path.unlink(missing_ok=True)
     if not 0 < len(data) <= 16 * 1024 * 1024: raise ReportError('KDP_REPORT_INVALID')
-    digest = hashlib.sha256(data).hexdigest()
-    directory = root / 'book-sales' / now.date().isoformat()
-    directory.mkdir(parents=True, exist_ok=True)
-    target = directory / (digest + '.xlsx')
-    if not target.exists():
-        with path.open('rb') as source, target.open('xb') as output:
-            shutil.copyfileobj(source, output)
-            output.flush()
-            os.fsync(output.fileno())
-    if target.stat().st_size != len(data) or hashlib.sha256(target.read_bytes()).hexdigest() != digest:
-        raise CollectError('KDP_ARCHIVE_FAILED')
-    if path.resolve() != target.resolve(): path.unlink()
-    return data, digest, str(target)
+    return data, hashlib.sha256(data).hexdigest()
 
 
 def configuration(path):
@@ -117,8 +104,8 @@ def collect_months(args, now, windows, config):
             try:
                 download = client.run_source(lease, source, timeout=120)
                 if download.get('errorCode'): raise CollectError(download['errorCode'])
-                try: data, digest, archived = archive_report(Path(download['path']), captured)
-                except OSError: raise CollectError('KDP_ARCHIVE_FAILED') from None
+                try: data, digest = read_download(Path(download['path']))
+                except OSError: raise CollectError('KDP_DOWNLOAD_FAILED') from None
                 rows = parse_report(data, month, end)
                 payload = {**common, 'kind': 'snapshot', 'periodEnd': end, 'sourceHash': digest, 'rows': rows}
                 if config:
@@ -126,15 +113,15 @@ def collect_months(args, now, windows, config):
                     readback = api(config, month=month)
                     if readback.get("sourceHash") != digest or readback.get("periodEnd") != end or readback.get("state") not in ["observed", "empty"]:
                         raise CollectError("KDP_READBACK_MISMATCH")
-                results.append({'month': month, 'state': 'observed' if rows else 'empty', 'rows': len(rows), 'sourceHash': digest, 'archive': archived})
+                results.append({'month': month, 'state': 'observed' if rows else 'empty', 'rows': len(rows), 'sourceHash': digest})
             except (CollectError, ReportError) as error:
                 code = str(error)
-                if code not in ['KDP_AUTH_REQUIRED', 'KDP_DOWNLOAD_FAILED', 'KDP_REPORT_INVALID', 'KDP_ARCHIVE_FAILED']: raise
-                pending = windows[index:] if code in ['KDP_AUTH_REQUIRED', 'KDP_ARCHIVE_FAILED'] else [(month, end)]
+                if code not in ['KDP_AUTH_REQUIRED', 'KDP_DOWNLOAD_FAILED', 'KDP_REPORT_INVALID']: raise
+                pending = windows[index:] if code == 'KDP_AUTH_REQUIRED' else [(month, end)]
                 for pending_month, _ in pending:
                     if config: api(config, payload={**common, 'month': pending_month, 'kind': 'failure', 'errorCode': code})
                     results.append({'month': pending_month, 'state': 'needs_input' if code == 'KDP_AUTH_REQUIRED' else 'failed', 'errorCode': code})
-                if len(pending) > 1 or code in ['KDP_AUTH_REQUIRED', 'KDP_ARCHIVE_FAILED']: break
+                if code == 'KDP_AUTH_REQUIRED': break
         return {'ok': len(results) == len(windows) and all(r['state'] in ['observed', 'empty'] for r in results), 'dryRun': args.dry_run, 'results': results}
     finally:
         if not args.session: client.release(lease)
@@ -158,7 +145,7 @@ def collect(args):
     try:
         result = collect_months(args, now, windows, config)
     except Exception as error:
-        code = str(error) if isinstance(error, (CollectError, ReportError)) and str(error) in ['KDP_READBACK_MISMATCH', 'KDP_AUTH_REQUIRED', 'KDP_DOWNLOAD_FAILED', 'KDP_REPORT_INVALID', 'KDP_ARCHIVE_FAILED', 'KDP_BROWSER_UNAVAILABLE'] else 'KDP_COLLECTION_FAILED'
+        code = str(error) if isinstance(error, (CollectError, ReportError)) and str(error) in ['KDP_READBACK_MISMATCH', 'KDP_AUTH_REQUIRED', 'KDP_DOWNLOAD_FAILED', 'KDP_REPORT_INVALID', 'KDP_BROWSER_UNAVAILABLE'] else 'KDP_COLLECTION_FAILED'
         if config: batch_result(config, run_id, now, 'failed', len(windows), 0, code)
         raise
     if config:
@@ -172,7 +159,7 @@ def main():
     parser = argparse.ArgumentParser(description='KDP 월별 판매 보고서 수집')
     parser.add_argument('--since', help='초기 이력 시작 월, 생략하면 현재 월과 이전 두 달')
     parser.add_argument('--session', help='현재 작업이 소유한 기존 Edge 세션 ID')
-    parser.add_argument('--dry-run', action='store_true', help='실제 다운로드, 파싱과 NAS 보관만 실행하고 서버에 보내지 않음')
+    parser.add_argument('--dry-run', action='store_true', help='실제 다운로드와 파싱만 실행하고 서버에 보내지 않음')
     parser.add_argument('--status', action='store_true', help='최근 월의 서버 저장 결과 조회')
     args = parser.parse_args()
     directory = Path.home() / '.local/state/seorilabs/book-sales'

@@ -1,5 +1,6 @@
 import { Prisma, type OperationalIncident } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { metricDayOf, metricDayStart } from "@/lib/analytics/metric-day";
 import { kstDateTime } from "@/lib/format/kst";
 import { EMBED_COLOR } from "@/lib/notifications/style";
 import type { MessageRender } from "@/lib/notifications/format";
@@ -9,6 +10,19 @@ import {
 } from "@/lib/notifications/destinations";
 import { enqueueNotification } from "@/lib/notifications/outbox";
 import type { MessageActionRow } from "@/lib/notifications/channel";
+
+// 예약 작업의 실패는 같은 카드 수정만으로는 첫날 이후 알림이 울리지 않는다.
+// 하루 한 번 도는 작업의 시각이 흔들려도 매일 알리도록 하루보다 조금 짧게 잡는다.
+const REMINDED_SOURCES = new Set(["collection", "scheduled-batch"]);
+const REMINDER_INTERVAL_MS = 20 * 3_600_000;
+
+/** 실패가 며칠째 이어지는지 알리는 문구. 첫날과 복구 뒤에는 쓰지 않는다. */
+function ongoingLabel(incident: OperationalIncident): string | null {
+  if (!REMINDED_SOURCES.has(incident.source) || incident.status === "RECOVERED") return null;
+  const start = (at: Date) => metricDayStart(metricDayOf(at)).getTime();
+  const days = Math.round((start(incident.lastDetectedAt) - start(incident.firstDetectedAt)) / 86_400_000) + 1;
+  return days > 1 ? `최초 ${kstDateTime(incident.firstDetectedAt)}부터 ${days}일째 계속됩니다.` : null;
+}
 
 export function incidentComponents(
   incident: Pick<
@@ -58,8 +72,8 @@ export function incidentRender(incident: OperationalIncident): MessageRender {
     const e=incident.evidence as Prisma.JsonObject ?? {};
     const clean=(v: unknown)=>String(v ?? "미확인").replace(/[@<>]/g, "");
     const text=incident.status === "RECOVERED" ? `✅ ${clean(e.target ?? incident.summary)} 수집 문제가 해결됐습니다.` : [
-      `⚠️ 대상: ${clean(e.target ?? incident.summary)}`,`실패 항목: ${clean(e.items)}`,`기준 기간: ${clean(e.period)}`,`원인: ${clean(e.cause)}`,`필요 조치: ${clean(e.action)}`,`[상세 기록](${clean(e.url)})`,
-    ].join("\n");
+      `⚠️ 대상: ${clean(e.target ?? incident.summary)}`,`실패 항목: ${clean(e.items)}`,`기준 기간: ${clean(e.period)}`,`원인: ${clean(e.cause)}`,`필요 조치: ${clean(e.action)}`,ongoingLabel(incident),`[상세 기록](${clean(e.url)})`,
+    ].filter(Boolean).join("\n");
     return {text,embed:{title:incident.status === "RECOVERED" ? "수집 복구" : "수집 확인 필요",color:incident.status === "RECOVERED" ? EMBED_COLOR.SUCCESS : EMBED_COLOR.WARNING}};
   }
   const icon =
@@ -94,6 +108,8 @@ export function incidentRender(incident: OperationalIncident): MessageRender {
   const lines = [
     `상태: **${state}** · 최초 ${kstDateTime(incident.firstDetectedAt)}`,
   ];
+  const ongoing = ongoingLabel(incident);
+  if (ongoing) lines.push(ongoing);
   if (incident.source === "metrics")
     lines.push("지표 이상입니다. 서비스 이용 불가가 확인된 것은 아닙니다.");
   if (evidence.impact) lines.push(`영향: ${String(evidence.impact)}`);
@@ -153,16 +169,34 @@ export function incidentDeliveryMode(
     : { kind: "create" };
 }
 
+const reminderKey = (incidentId: string) => `incident-reminder:${incidentId}:`;
+
+async function reminderDue(
+  incident: OperationalIncident,
+  detectedAt: Date,
+  db: Pick<Prisma.TransactionClient, "notificationEvent">,
+): Promise<boolean> {
+  if (!REMINDED_SOURCES.has(incident.source)) return false;
+  const last = await db.notificationEvent.findFirst({
+    where: { dedupeKey: { startsWith: reminderKey(incident.id) } },
+    orderBy: { occurredAt: "desc" },
+    select: { occurredAt: true },
+  });
+  const alertedAt = last?.occurredAt ?? incident.firstDetectedAt;
+  return detectedAt.getTime() - alertedAt.getTime() >= REMINDER_INTERVAL_MS;
+}
+
 async function enqueueIncident(
   incident: OperationalIncident,
   signalId: string,
   db: Pick<Prisma.TransactionClient, "notificationEvent"> = prisma,
+  reminder = false,
 ): Promise<void> {
   await enqueueNotification(
     {
-      dedupeKey: `incident:${incident.id}:${signalId}`,
+      dedupeKey: `${reminder ? reminderKey(incident.id) : `incident:${incident.id}:`}${signalId}`,
       kind: "INCIDENT",
-      payload: { incidentId: incident.id },
+      payload: { incidentId: incident.id, ...(reminder ? { reminder } : {}) },
       occurredAt: incident.lastDetectedAt,
       // 목적지는 장애가 만들어질 때 고정된 값을 그대로 쓴다. 살아 있는 카드를
       // 중간에 다른 채널로 옮기면 그 카드의 수명주기 편집이 끊긴다.
@@ -271,6 +305,10 @@ export async function recordIncident(input: {
             },
             tx,
           );
+          if (active && await reminderDue(active, input.detectedAt, tx)) {
+            await enqueueIncident(incident, input.signalId, tx, true);
+            return incident;
+          }
           const oldSignature = (active?.evidence as Prisma.JsonObject | null)?.failureSignature;
           if (input.source !== "collection" || !active || oldSignature !== input.evidence?.failureSignature)
             await enqueueIncident(incident, input.signalId, tx);

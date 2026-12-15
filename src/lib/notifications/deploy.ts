@@ -434,6 +434,9 @@ export async function drainAllNotifications(limit = 30) {
         });
         if (!incident) return { ok: false, error: "incident not found" };
         if (incident.source === "collection" && incident.status === "RECOVERED" && !incident.providerMessageId) return {ok:true};
+        // 재알림은 새 메시지로 보낸다. 보내기 전에 복구됐으면 기존 메시지의 해결 표시로 충분하다.
+        const reminder = (payload as Prisma.JsonObject).reminder === true;
+        if (reminder && incident.status === "RECOVERED" && !providerMessageId) return { ok: true };
         const card = incidentRender(incident);
         const options = {
           ...deliveryOptions,
@@ -443,7 +446,7 @@ export async function drainAllNotifications(limit = 30) {
           components: incidentComponents(incident),
           embed: card.embed,
         };
-        const deliveryMode = incidentDeliveryMode(providerMessageId ?? (incident.messageProvider === "SLACK" ? incident.providerMessageId : null));
+        const deliveryMode = incidentDeliveryMode(providerMessageId ?? (!reminder && incident.messageProvider === "SLACK" ? incident.providerMessageId : null));
         let result =
           deliveryMode.kind === "edit"
             ? await editNotification(
