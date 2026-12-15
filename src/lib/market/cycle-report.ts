@@ -1,5 +1,5 @@
 import { recordCollectionIssue } from "@/lib/notifications/collection-issues";
-import { Prisma } from "@prisma/client";
+import { Prisma, type KeywordObservation } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { env } from "@/lib/env";
 import { metricDayOf, parseMetricDay } from "@/lib/analytics/metric-day";
@@ -27,7 +27,29 @@ export function indexRankHistory<T extends Parameters<typeof rankRowIdentity>[0]
   }
   return indexed;
 }
-export function selectCycleItems(candidates: RankReportItem[], previous: RankReport[], brand: (item: RankReportItem) => boolean) {
+const DAY_MS = 86_400_000;
+const rankPointSelect = { appId: true, market: true, source: true, country: true, language: true, term: true, rank: true, resultCount: true, observedAt: true } as const;
+const rankTarget = (row: KeywordObservation) => ({ appId: row.appId, market: row.market, source: row.source, country: row.country, language: row.language, term: row.term });
+const successBetween = (from: Date, before: Date) => ({ status: { in: ["observed", "absent"] }, observedAt: { gte: from, lt: before } });
+/**
+ * 검색어별 직전 성공 관측. 이력 전체를 읽으면 보고 Job의 메모리 한도를 넘으므로,
+ * 직전 회차에서 찾고 거기에 성공이 없는 검색어만 90일 안에서 더 거슬러 찾는다.
+ */
+async function previousObservations(current: KeywordObservation[], before: Date, now: Date) {
+  const success = successBetween(new Date(now.getTime() - 90 * DAY_MS), before);
+  const batch = await prisma.keywordCollectionBatch.findFirst({ where: { startedAt: { lt: before } }, orderBy: { startedAt: "desc" }, select: { id: true } });
+  const indexed = indexRankHistory(batch ? await prisma.keywordObservation.findMany({ where: { batchId: batch.id, ...success }, select: rankPointSelect, orderBy: { observedAt: "desc" } }) : []);
+  for (const row of current) {
+    const identity = rankRowIdentity(row);
+    if (indexed.has(identity)) continue;
+    // DB 비교는 대소문자와 가나 종류를 구분하지 않는다. 몇 건을 읽어 같은 검색어만 쓴다.
+    const older = await prisma.keywordObservation.findMany({ where: { ...rankTarget(row), ...success }, select: rankPointSelect, orderBy: { observedAt: "desc" }, take: 10 });
+    const found = indexRankHistory(older).get(identity);
+    if (found) indexed.set(identity, found);
+  }
+  return indexed;
+}
+export function selectCycleItems(candidates: RankReportItem[], previous: Pick<RankReport, "items">[], brand: (item: RankReportItem) => boolean) {
   const introduced = previous.flatMap(report => report.items);
   const eligible = candidates.filter(item => !introduced.some(before => rankRowIdentity(before) === rankRowIdentity(item) && before.rank === item.rank && (item.rank!==null || before.resultCount===item.resultCount)));
   const counts = (item: RankReportItem) => introduced.filter(before => rankRowIdentity(before) === rankRowIdentity(item)).length;
@@ -78,25 +100,23 @@ export async function sendCycleKeywordRanks(now = new Date(), requestedDay?: str
       country:task.country, language:task.language, term:task.term, revision:task.revision, sourceSha:batch!.sourceSha,
       observedAt:now, status:"not_collected", rank:null, resultCount:null, isBrand:false, sourceUrl:"",errorCode:"COLLECTION_INCOMPLETE" });
   }
+  const before = batch?.startedAt ?? cycle.start;
+  // 지난 회차 관측은 바뀌지 않는다. 발송 트랜잭션 밖에서 읽어 이력 행을 잠그지 않는다.
+  const previousByIdentity = await previousObservations(current, before, now);
   return prisma.$transaction(async tx => {
     const dedupeKey = `keyword-report-cycle:${cycle.day}-${cycle.reportSlot}`;
     const existing = await tx.notificationEvent.findUnique({ where: { dedupeKey } });
-    const since = new Date(now.getTime()-7*86400000);
-    const previousEvents = await tx.notificationEvent.findMany({ where: { dedupeKey: { startsWith: "keyword-report-cycle:", not:dedupeKey }, occurredAt: { gte: since, lte: now } }, select: { payload: true } });
-    const previousReports = previousEvents.flatMap(event => { const report = (event.payload as {rankReport?: RankReport}).rankReport; return report ? [report] : []; });
+    // 보고서 전문은 건당 수백 KB다. 반복 소개를 막는 데 쓰는 항목만 꺼낸다.
+    const previousReports = await tx.$queryRaw<Pick<RankReport, "items">[]>`
+      SELECT JSON_EXTRACT(payload, '$.rankReport.items') AS items FROM notification_event
+      WHERE dedupeKey LIKE 'keyword-report-cycle:%' AND dedupeKey <> ${dedupeKey}
+        AND occurredAt >= ${new Date(now.getTime() - 7 * DAY_MS)} AND occurredAt <= ${now}
+        AND JSON_TYPE(JSON_EXTRACT(payload, '$.rankReport.items')) = 'ARRAY'`;
     const apps = await tx.app.findMany({ where: { id: { in: [...new Set(current.map(row=>row.appId))] } }, select: { id: true, displayName: true } });
-    const cycleHistory = await tx.keywordObservation.findMany({ where: { appId: { in: apps.map(app=>app.id) }, observedAt: { lt: (batch?.startedAt ?? cycle.start), gte: new Date(now.getTime()-90*86400000) }, status: { in: ["observed", "absent"] } }, orderBy: { observedAt: "desc" } });
-    const legacy = await tx.marketObservation.findMany({where:{kind:"keyword",appId:{in:apps.map(app=>app.id)},observedAt:{lt:(batch?.startedAt ?? cycle.start),gte:new Date(now.getTime()-90*86400000)}},orderBy:{observedAt:"desc"}});
-    const history = [...cycleHistory, ...legacy.flatMap(row=>{
-      const value=row.value as {rank?:unknown;resultCount?:number};
-      if(value.rank !== null && !(typeof value.rank === "number" && Number.isInteger(value.rank) && value.rank>=1 && value.rank<=200))return [];
-      return [{appId:row.appId,market:"app-store",source:"apple-search-api",language:"en_us",country:row.country,term:row.target,rank:value.rank as number|null,resultCount:value.resultCount??null,observedAt:row.observedAt,status:value.rank===null?"absent":"observed"}];
-    })].sort((a,b)=>b.observedAt.getTime()-a.observedAt.getTime());
-    const indexedHistory = indexRankHistory(history);
     const dates = Array.from({length:28}, (_,i) => metricDayOf(new Date(now.getTime()-(27-i)*86400000)));
     const rows: KeywordRow[] = [], candidates: RankReportItem[] = [];
     for (const row of current) {
-      const identity = rankRowIdentity(row), historical = indexedHistory.get(identity), previous = historical?.latest;
+      const previous = previousByIdentity.get(rankRowIdentity(row))?.latest;
       const appName = apps.find(app=>app.id === row.appId)?.displayName ?? row.appId;
       const success=keywordSuccess(row.status),state=success?"수집됨":sourceStateLabel(row.status);
       const ranked = !success ? state : row.rank === null ? `반환된 ${row.resultCount}개 목록에 없음` : `${row.rank}위`;
@@ -106,10 +126,13 @@ export async function sendCycleKeywordRanks(now = new Date(), requestedDay?: str
       if(!success)continue;
       const crossed = rankChangeBoundary(previous,row);
       const material = previous && previous.rank !== null && row.rank !== null && Math.min(previous.rank,row.rank) <= 50 && Math.abs(previous.rank-row.rank) >= 10;
-      candidates.push({ ...item, observedAt: row.observedAt.toISOString(), points: dates.map(day => { const found = day === cycle.day ? row : historical?.byDay.get(day); return { day, rank: found?.rank ?? null, state: !found ? "missing" : found.rank === null ? "outside" : "ranked" }; }), reason: crossed ? `상위 ${crossed}개 ${row.rank !== null && row.rank <= crossed ? "진입" : "이탈"}` : material ? "상위권의 뚜렷한 순위 변화" : change, score: crossed ? 1000-crossed : material ? 100 : 0 });
+      candidates.push({ ...item, observedAt: row.observedAt.toISOString(), points: [], reason: crossed ? `상위 ${crossed}개 ${row.rank !== null && row.rank <= crossed ? "진입" : "이탈"}` : material ? "상위권의 뚜렷한 순위 변화" : change, score: crossed ? 1000-crossed : material ? 100 : 0 });
     }
     const brand = (item: RankReportItem) => item.isBrand === true;
-    const items = selectCycleItems(candidates, previousReports, brand);
+    const selected = selectCycleItems(candidates, previousReports, brand);
+    const targets = current.filter(row => selected.some(item => rankRowIdentity(item) === rankRowIdentity(row)));
+    const charted = indexRankHistory(targets.length ? await tx.keywordObservation.findMany({ where: { OR: targets.map(rankTarget), ...successBetween(new Date(now.getTime() - 28 * DAY_MS), before) }, select: rankPointSelect, orderBy: { observedAt: "desc" } }) : []);
+    const items = selected.map((item): RankReportItem => ({ ...item, points: dates.map(day => { const found = day === cycle.day ? item : charted.get(rankRowIdentity(item))?.byDay.get(day); return { day, rank: found?.rank ?? null, state: !found ? "missing" : found.rank === null ? "outside" : "ranked" }; }) }));
 
     const report: RankReport = { version: 1, day: cycle.day, capturedAt: now.toISOString(), items, rows: rows.map(row=>({...row, observedAt: row.observedAt?.toISOString() ?? null})) };
     const categorySummaries = await getLatestCategoryRankSummaries(now);

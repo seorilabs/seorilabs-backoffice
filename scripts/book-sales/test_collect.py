@@ -2,10 +2,11 @@ import tempfile
 import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
-from datetime import date, datetime, timezone
+from datetime import date
 from pathlib import Path
 
-from collect import month_windows, archive_report, configuration, collect, CollectError
+from collect import month_windows, read_download, configuration, collect, collect_months, CollectError
+from kdp_report import ReportError
 
 
 class CollectTests(unittest.TestCase):
@@ -14,19 +15,31 @@ class CollectTests(unittest.TestCase):
         self.assertEqual(month_windows(date(2026, 1, 2)), [('2025-11', '2025-11-30'), ('2025-12', '2025-12-31'), ('2026-01', '2026-01-02')])
         with self.assertRaises(CollectError): month_windows(date(2026, 1, 2), '2027-01')
 
-    def test_archives_and_rechecks_hash_before_removing_only_own_download(self):
+    def test_reads_the_download_once_and_always_removes_the_local_file(self):
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            raw = root / 'raw.xlsx'
+            raw = Path(directory) / 'raw.xlsx'
             raw.write_bytes(b'fixture')
-            data, digest, target = archive_report(raw, datetime(2026, 10, 23, tzinfo=timezone.utc), root)
+            self.assertEqual(read_download(raw), (b'fixture', 'f16d05ec6b29248d2c61adb1e9263f78e4f7bace1b955014a2d17872cfe4064d'))
             self.assertFalse(raw.exists())
-            self.assertEqual(Path(target).read_bytes(), data)
-            raw.write_bytes(b'fixture')
-            Path(target).write_bytes(b'bad existing copy')
-            with self.assertRaises(CollectError): archive_report(raw, datetime(2026, 10, 23, tzinfo=timezone.utc), root)
-            self.assertTrue(raw.exists())
-            self.assertEqual(Path(target).read_bytes(), b'bad existing copy')
+            raw.write_bytes(b'')
+            with self.assertRaises(ReportError): read_download(raw)
+            self.assertFalse(raw.exists())
+
+    def test_collects_without_any_archive_folder_and_keeps_no_download(self):
+        with tempfile.TemporaryDirectory() as directory:
+            def download(lease, source, timeout):
+                raw = Path(directory) / 'kdp.xlsx'
+                raw.write_bytes(b'fixture')
+                return {'path': str(raw)}
+            client = Mock()
+            client.run_source.side_effect = download
+            windows = [('2026-11', '2026-11-30'), ('2026-12', '2026-12-16')]
+            for parsed, state in [([], 'empty'), (ReportError('KDP_REPORT_INVALID'), 'failed')]:
+                with patch.dict('sys.modules', {'agent_browser': SimpleNamespace(BrowserClient=lambda **kwargs: client)}), patch('collect.parse_report', **({'side_effect': parsed} if isinstance(parsed, Exception) else {'return_value': parsed})):
+                    result = collect_months(SimpleNamespace(dry_run=True, session=None), None, windows, None)
+                self.assertEqual([row['state'] for row in result['results']], [state, state])
+                self.assertEqual(list(Path(directory).iterdir()), [])
+                self.assertNotIn('archive', result['results'][0])
 
     def test_reads_registered_environment_as_data_and_rejects_token_redirect_target(self):
         with tempfile.TemporaryDirectory() as directory:
