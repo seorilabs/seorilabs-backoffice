@@ -16,6 +16,14 @@ export function exportDaysToVerify(end: string, notLanded: readonly string[]): s
   });
 }
 
+/**
+ * 내보내기를 켠 날까지는 이벤트가 있어도 테이블이 없는 것이 정상이다(순수).
+ * 연결이 없으면(null) 거르지 않아, 이벤트가 있는 날이 모두 누락으로 남는다.
+ */
+export function eventsAfterExportLink(eventCounts: ReadonlyMap<string, number>, linkedDay: string | null): Map<string, number> {
+  return new Map([...eventCounts].filter(([day]) => linkedDay === null || day > linkedDay));
+}
+
 /** 이벤트가 있었는데 내보내기 테이블이 없는 날만 고른다(순수). */
 export function missingExportDays(days: readonly string[], eventCounts: ReadonlyMap<string, number>): string[] {
   return days.filter((day) => (eventCounts.get(day) ?? 0) > 0);

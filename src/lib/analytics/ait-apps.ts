@@ -47,7 +47,18 @@ export const AIT_LISTINGS: AitListing[] = [
   { appSlug: "saju-reader", miniAppId: 67186, label: "ungeul", primary: true },
   // 콘솔 appName 은 "jomul-game" 이나 backoffice App.slug(=repo)는 "jomul".
   { appSlug: "jomul", miniAppId: 75479, label: "jomul-game", primary: true },
+  { appSlug: "alley-market-match", miniAppId: 67829, label: "alley-market-match", primary: true },
+  { appSlug: "lord-ledger", miniAppId: 67886, label: "lord-ledger", primary: true },
+  { appSlug: "spiritgate-defenders", miniAppId: 73139, label: "spiritgate-defenders", primary: true },
+  { appSlug: "bloomhand", miniAppId: 94928, label: "bloomhand", primary: true },
+  { appSlug: "vernhald", miniAppId: 95907, label: "vernhald", primary: true },
+  { appSlug: "jangi", miniAppId: 101985, label: "jangi", primary: true },
 ];
+
+/** 콘솔에는 운영 중으로 남아 있지만 일부러 수집하지 않는 미니앱. 연결 누락 점검에서 뺀다. */
+export const AIT_EXCLUDED_MINI_APPS: ReadonlySet<number> = new Set([
+  36976, // vocab-swipe: 운영을 종료해 수집에서 제외했다(#255).
+]);
 
 /** App 당 primary 리스팅의 miniAppId 표(slug → miniAppId). seed/단일값 조회의 하위호환 경로. */
 export const AIT_MINIAPP_BY_SLUG: Record<string, number> = Object.fromEntries(

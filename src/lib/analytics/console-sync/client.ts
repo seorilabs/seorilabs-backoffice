@@ -2,7 +2,7 @@ import { setTimeout as delayFor } from "node:timers/promises";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { ConsoleOAuth, ConsoleSyncError, MCP_URL } from "./oauth";
-export const CONSOLE_READ_TOOLS = ["workspace_overview", "dashboard_dau", "dashboard_session", "dashboard_revenue_iaa", "dashboard_revenue_iap"] as const;
+export const CONSOLE_READ_TOOLS = ["workspace_overview", "miniapp_list_overview", "dashboard_dau", "dashboard_session", "dashboard_revenue_iaa", "dashboard_revenue_iap"] as const;
 export type ConsoleReadTool = typeof CONSOLE_READ_TOOLS[number];
 export interface ConsoleReader { call(tool: ConsoleReadTool, args: Record<string, unknown>): Promise<unknown>; }
 export function retryDelay(response: Response) {

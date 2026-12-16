@@ -14,6 +14,7 @@ const period = { startDate: date, endDate: date };
 const unit = z.enum(["DAY", "WEEK", "MONTH"]);
 function inputSchema(name: string) {
   if (name === "workspace_overview") return z.object({}).strict();
+  if (name === "miniapp_list_overview") return z.object({ workspaceId: z.number().int() }).strict();
   const request = name === "dashboard_revenue_iaa" ? z.object({ ...period, osType: z.enum(["IOS", "ANDROID"]).optional() }).strict()
     : name === "dashboard_revenue_iap" ? z.object({ ...period, timeUnitType: unit }).strict()
     : name === "dashboard_session" ? z.object({ ...period, timeUnit: unit.optional() }).strict()
@@ -21,7 +22,7 @@ function inputSchema(name: string) {
   return z.object({ workspaceId: z.number().int(), miniAppId: z.number().int(), request }).strict();
 }
 export async function startConsoleFixture() {
-  const state = { failIos: false, emptyIos: false, idle: false, failIap: false, revoked: false, rateLimits: 0, unavailable: 0, retryAfter: "0", refreshes: 0, active: 0, maxActive: 0, tools: [] as string[] };
+  const state = { failIos: false, emptyIos: false, idle: false, failIap: false, failListings: false, miniApps: [{ miniAppId: 61736, title: "내 도마뱀 키우기", miniAppStatus: "LIVE", firstReleaseDate: [2026, 8, 14] }] as Array<{ miniAppId: number; title: string; miniAppStatus: string | null; firstReleaseDate: number[] | null }>, revoked: false, rateLimits: 0, unavailable: 0, retryAfter: "0", refreshes: 0, active: 0, maxActive: 0, tools: [] as string[] };
   const server = createServer(async (req, res) => {
     try {
       if (req.url === "/token") { state.refreshes++; res.setHeader("Content-Type", "application/json"); res.statusCode = state.revoked ? 400 : 200; res.end(JSON.stringify(state.revoked ? { error: "invalid_grant" } : { access_token: "fixture-access", token_type: "bearer", expires_in: 3600, refresh_token: "fixture-refresh" })); return; }
@@ -36,6 +37,7 @@ export async function startConsoleFixture() {
         try {
           await new Promise((resolve) => setTimeout(resolve, 10));
           if (name === "workspace_overview") return { content: [{ type: "text", text: JSON.stringify({ workspaces: [{ id: 38345 }] }) }] };
+          if (name === "miniapp_list_overview") return state.failListings ? { isError: true, content: [{ type: "text", text: "잠시 시스템에 오류가 발생했어요" }] } : { content: [{ type: "text", text: JSON.stringify({ miniApps: state.miniApps }) }] };
           const request = (args as Record<string, unknown>).request as { startDate: string; endDate: string; osType?: string };
           const start = request.startDate; const end = request.endDate;
           const dates = metricDayWindow(end, metricDaysBetween(end, start) + 1);

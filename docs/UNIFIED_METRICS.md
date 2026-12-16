@@ -21,6 +21,14 @@ AdMob은 header·row·footer와 matchingRowCount·경고를 검사한다. micro 
 
 판매·환불·정산 파일, 광고 집행 계정, Firebase 품질·실험·메시지 내보내기는 실제 계정/자료와 필수 입력을 확인하기 전까지 연결로 표시하지 않는다. Apple 판매·정산에는 Vendor Number와 보고서 역할, Play 판매·정산에는 실제 보고 bucket·유형이 필요하다. GA4 export만으로 Crashlytics·Performance 내보내기 존재를 판단하지 않는다.
 
+## 새 앱 연결과 누락 점검
+
+10:00 GA4 수집이 끝나면 이벤트가 들어오는데 수집하지 않는 GA4 속성과, App Store에 공개됐는데 분석 연결이 없는 앱을 찾아 “앱 지표 연결”로 알린다. 앱인토스는 수집 직전에 콘솔의 미니앱 목록과 대조해 “앱인토스 앱 연결”로 알린다. 연결하면 다음 점검에서 해소된다. GA4 속성이 없는 앱, 검색어, AdMob, Android 품질 연결은 이 점검이 알리지 않는다.
+
+- **GA4:** 속성에 일별 BigQuery 내보내기를 만든다. 관리 API로 만들었으면 게임 프로젝트에서 `firebase-measurement@system.gserviceaccount.com`에 `roles/bigquery.user`와 `roles/logging.logWriter`를 준다. 수집 계정(`shared/gcp/ga4-fleet-reader`)에 `roles/bigquery.dataViewer`와 `roles/bigquery.jobUser`를 준 뒤 중앙 설정의 `ga4`에 프로젝트와 데이터셋을 넣는다. 스토어 패키지를 바꿔 앱 스트림이 늘면 내보내기의 대상 스트림에도 추가한다. 내보내기는 켠 다음 날부터 확인한다.
+- **App Store 분석:** App Store Connect에서 ONGOING과 ONE_TIME_SNAPSHOT 보고서 요청을 만들고, 지표 보고 소스에 연결을 추가한다.
+- **앱인토스:** `src/lib/analytics/ait-apps.ts`의 `AIT_LISTINGS`에 추가해 배포한다. 첫 수집은 콘솔의 첫 출시일부터 시작한다. 수집하지 않을 앱은 `AIT_EXCLUDED_MINI_APPS`에 이유와 함께 넣는다.
+
 ## 수집과 발행
 
 `backoffice-extended-metrics`는 10:00 KST에 같은 배포 이미지의 전용 worker로 실행한다. 조회에 필요한 자격증명만 전달하며 Discord·GitHub mutation 토큰은 주입하지 않는다. 활성 연결의 제공되는 최근 90일 자료를 가져오고 원천 버전·해시로 재처리를 구분한다. Apple 다운로드 캐시는 모든 checksum과 인스턴스 전체 저장 완료 범위가 확인될 때 재사용한다. 실행 전체의 일부 실패나 설정 revision 변경은 성공한 인스턴스의 기록을 무효화하지 않는다. 수집 실행 API는 `/api/admin/analytics/extended-collect`이며 실행별 ID·범위·상태를 반환한다. 웹에 필요한 source credential이 없으면 원장을 쓰기 전에 `409 worker_required`로 전용 작업 실행을 안내한다. `failed` worker 실행만 실패 exit로 남고, 일부 인스턴스 실패는 `partial`로 보존하여 성공한 원본까지 작업 전체 재시도로 내려받지 않는다. `not_landed`는 원장에 기록한다. 연결마다 원천 시간대의 요청 범위를 반환한다.

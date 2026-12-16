@@ -1,10 +1,10 @@
 import { metricCollectionSnapshot } from "../src/lib/insights/metric-collection-facts";
-import { z } from "zod";
 import { prisma } from "../src/lib/prisma";
 import { AIT_LISTINGS, AIT_WORKSPACE_ID } from "../src/lib/analytics/ait-apps";
 import { lastElapsedMetricDay, parseMetricDay } from "../src/lib/analytics/metric-day";
 import { createConsoleReader } from "../src/lib/analytics/console-sync/client";
 import { collectConsoleMetrics, withConsoleCollectionLock } from "../src/lib/analytics/console-sync/collect";
+import { checkConsoleListings } from "../src/lib/analytics/console-sync/listing-check";
 import { ConsoleOAuth, ConsoleSyncError, consoleErrorCode } from "../src/lib/analytics/console-sync/oauth";
 import { SecretManagerConsoleGrantVersions } from "../src/lib/analytics/console-sync/versions";
 import { consoleRuntimeLedger } from "../src/lib/control-plane/console-oauth-runtime";
@@ -15,12 +15,8 @@ import { randomUUID } from "node:crypto";
 import { consoleExecutionFailed, consoleExecutionSkipped } from "../src/lib/analytics/console-sync/execution";
 import { beginCollection, completeCollection } from "../src/lib/insights/collection";
 
-async function execute(mode: string) {
+async function execute(mode: string, runId: string) {
   if (!["collect", "verify-auth", "verify-refresh"].includes(mode)) throw new ConsoleSyncError("CONSOLE_MODE_INVALID");
-
-  let launches: Record<string, string>;
-  try { launches = z.record(z.string().refine((v) => parseMetricDay(v) !== null)).parse(JSON.parse(process.env.AIT_CONSOLE_CONFIRMED_LAUNCHES ?? "{}")); }
-  catch { throw new ConsoleSyncError("CONSOLE_LAUNCH_DATES_INVALID"); }
   // 과거 미확인 칸을 다시 조회하는 일회성 실행에서만 준다(예: 2026-07-01).
   const retryFrom = process.env.AIT_CONSOLE_RETRY_FROM || undefined;
   if (retryFrom && !parseMetricDay(retryFrom)) throw new ConsoleSyncError("CONSOLE_RETRY_FROM_INVALID");
@@ -38,7 +34,8 @@ async function execute(mode: string) {
         const result = await source.queryListing({ slug: listing.appSlug, workspaceId: AIT_WORKSPACE_ID, miniAppId: listing.miniAppId }, date, date);
         return { state: "authenticated" as const, mode, metricDays: result.days.length, missing: result.missing, errors: result.errors };
       }
-      return await collectConsoleMetrics(source, new Date(), launches, retryFrom);
+      const now = new Date();
+      return await collectConsoleMetrics(source, now, await checkConsoleListings(source, runId, now), retryFrom);
     } finally { await reader.close().catch(() => {}); }
   };
   // 검사 모드도 수집과 같은 잠금 범위를 사용한다. DB에는 지표를 저장하지 않는다.
@@ -48,7 +45,7 @@ async function main() {
   const mode = process.argv[2] ?? "collect";
   const ledger = mode === "collect" ? await beginCollection("ait-console-run", `workspace:${AIT_WORKSPACE_ID}`) : null;
   const runId = process.env.BATCH_JOB_UID || randomUUID();
-  const result = mode === "collect" ? await collectAndNotify(() => execute(mode), runId) : { ...await execute(mode), notification: undefined };
+  const result = mode === "collect" ? await collectAndNotify(() => execute(mode, runId), runId) : { ...await execute(mode, runId), notification: undefined };
   if (mode === "collect" && result.state === "already_running" && process.env.BATCH_JOB_UID) {
     await publishConsoleReport(consoleReport({ runId, now: new Date(), failed: false, skipped: true,
       dataState: "already_running", lines: ["다른 수집이 진행 중이어서 이번 실행은 수집하지 않았습니다."] }));

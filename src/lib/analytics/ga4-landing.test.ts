@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { datasetAbsenceExpected, exportDaysToVerify, isMissingDataset, missingExportDays } from "@/lib/analytics/ga4-landing";
+import { datasetAbsenceExpected, eventsAfterExportLink, exportDaysToVerify, isMissingDataset, missingExportDays } from "@/lib/analytics/ga4-landing";
 import { parseEventCounts } from "@/lib/ga4/event-counts";
 
 const end = "2026-12-15";
@@ -15,6 +15,12 @@ test("이벤트가 없던 날의 테이블 부재는 누락이 아니다", () =>
   const days = ["2026-12-10", "2026-12-11", "2026-12-12"];
   assert.deepEqual(missingExportDays(days, new Map([["2026-12-10", 0], ["2026-12-11", 47]])), ["2026-12-11"]);
   assert.deepEqual(missingExportDays(days, new Map()), []);
+});
+
+test("내보내기를 켠 날까지의 이벤트는 누락으로 보지 않고, 연결이 없으면 거르지 않는다", () => {
+  const events = new Map([["2026-12-07", 25], ["2026-12-11", 2], ["2026-12-12", 4]]);
+  assert.deepEqual([...eventsAfterExportLink(events, "2026-12-11")], [["2026-12-12", 4]]);
+  assert.deepEqual(eventsAfterExportLink(events, null), events);
 });
 
 test("데이터셋 부재는 이벤트가 없거나 최근 3일 안에만 있을 때 정상이다", () => {

@@ -5,11 +5,21 @@ import type { ConsoleReader, ConsoleReadTool } from "./client";
 import { normalizeConsoleResponses } from "./mapper";
 import { ConsoleSyncError, consoleErrorCode } from "./oauth";
 const fatal = new Set(["REAUTHENTICATION_REQUIRED", "OAUTH_ROTATION_REQUIRES_REVIEW", "OAUTH_REFRESH_OUTCOME_UNKNOWN", "OAUTH_CLIENT_CONFIGURATION_INVALID", "OAUTH_RESOURCE_CONFIGURATION_INVALID", "OAUTH_REFRESH_NOT_SUPPORTED", "OAUTH_REQUEST_REJECTED", "RATE_LIMITED"]);
+export interface ConsoleMiniApp { miniAppId: number; title: string; live: boolean; firstReleaseDay: string | null; }
+const miniAppsSchema = z.object({ miniApps: z.array(z.object({ miniAppId: z.number().int(), title: z.string(),
+  miniAppStatus: z.string().nullable(), firstReleaseDate: z.tuple([z.number().int(), z.number().int(), z.number().int()]).nullable() })) });
 export class McpConsoleMetricsSource implements ConsoleMetricsSource {
   constructor(private readonly reader: ConsoleReader) {}
   async verifyWorkspace() {
     const result = z.object({ workspaces: z.array(z.object({ id: z.number() })) }).safeParse(await this.reader.call("workspace_overview", {}));
     if (!result.success || !result.data.workspaces.some((w) => w.id === AIT_WORKSPACE_ID)) throw new ConsoleSyncError("CONSOLE_WORKSPACE_MISMATCH");
+  }
+  /** 워크스페이스의 미니앱 목록. 운영 여부와 첫 출시일은 콘솔 응답만 근거로 쓴다. */
+  async listMiniApps(): Promise<ConsoleMiniApp[]> {
+    const result = miniAppsSchema.safeParse(await this.reader.call("miniapp_list_overview", { workspaceId: AIT_WORKSPACE_ID }));
+    if (!result.success || !result.data.miniApps.length) throw new ConsoleSyncError("CONSOLE_RESPONSE_INVALID");
+    return result.data.miniApps.map(({ miniAppId, title, miniAppStatus, firstReleaseDate }) => ({ miniAppId, title, live: miniAppStatus === "LIVE",
+      firstReleaseDay: firstReleaseDate && firstReleaseDate.map((part) => String(part).padStart(2, "0")).join("-") }));
   }
   async queryListing(target: ConsoleSourceTarget, start: string, end: string, settledThrough?: string) {
     if (target.workspaceId !== AIT_WORKSPACE_ID || !AIT_LISTINGS.some((l) => l.appSlug === target.slug && l.miniAppId === target.miniAppId)) throw new ConsoleSyncError("CONSOLE_LISTING_MISMATCH");

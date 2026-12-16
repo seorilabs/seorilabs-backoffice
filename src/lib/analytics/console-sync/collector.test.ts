@@ -37,7 +37,7 @@ async function executeCollector(storageFailure: boolean, withMissing = false, al
       } }`,
     runtime: `export function consoleRuntimeLedger() { return {}; }`,
     issues: `${event}
- export async function recordCollectionIssue(input) {events.push(input.skipped ? "collection:skipped" : input.failed ? "collection:failed" : "collection:healthy");return {id:"issue-1"};}`,
+ export async function recordCollectionIssue(input) {events.push((input.job === "backoffice-ait-console-connections" ? "listing" : "collection") + (input.skipped ? ":skipped" : input.failed ? ":failed" : ":healthy"));return {id:"issue-1"};}`,
     incident: `${event}
       export async function recordIncident() { events.push("incident:failed"); }
       export async function recoverIncident() { events.push("incident:recovered"); }`,
@@ -110,14 +110,14 @@ test("수집 CLI가 지연 조회와 저장 완료 뒤 MCP 연결을 닫는다",
   const result = await executeCollector(false);
   assert.equal(result.exitCode, 0, result.stderr);
   assert.equal(JSON.parse(result.stdout).state, "complete");
-  assert.deepEqual(result.events, ["ledger:start", "collection-start", "query-finished", "collection-finished", "close", "collection:healthy", "ledger:complete", "disconnect"]);
+  assert.deepEqual(result.events, ["ledger:start", "listing:healthy", "collection-start", "query-finished", "collection-finished", "close", "collection:healthy", "ledger:complete", "disconnect"]);
 });
 
 test("수집 CLI가 비동기 저장 실패에도 연결을 한 번 닫고 DB를 해제한다", async () => {
   const result = await executeCollector(true);
   assert.equal(result.exitCode, 1);
   assert.equal(JSON.parse(result.stderr).code, "STORAGE_FAILED");
-  assert.deepEqual(result.events, ["ledger:start", "collection-start", "query-finished", "storage-failed", "close", "collection:failed", "ledger:failed", "disconnect"]);
+  assert.deepEqual(result.events, ["ledger:start", "listing:healthy", "collection-start", "query-finished", "storage-failed", "close", "collection:failed", "ledger:failed", "disconnect"]);
 });
 
  test("전날 집계 대기만 남으면 CLI는 성공으로 끝나고 자료의 부분 완료는 원장에 보존한다", async () => {
