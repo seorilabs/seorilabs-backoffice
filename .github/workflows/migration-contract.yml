@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [empty, cutover, slack_cutover, app_event_thread, operational_reports]
+        scenario: [empty, cutover, slack_cutover, app_event_thread, operational_reports, report_correction]
     services:
       mysql:
         image: mysql@sha256:0596fa224cdf3b3355ce3ddbfd7ce77be27ec9e51841dfc5d2e1c8b81eea69d2
@@ -61,3 +61,8 @@ jobs:
           pnpm prisma migrate deploy
           pnpm exec tsx scripts/test-incident-reminder.ts
           pnpm exec tsx scripts/test-rank-report-scale.ts
+          pnpm exec tsx scripts/test-ga4-export-alert.ts
+      - if: matrix.scenario == 'report_correction'
+        run: |
+          pnpm prisma migrate deploy
+          pnpm exec tsx scripts/test-recent-report-corrections.ts

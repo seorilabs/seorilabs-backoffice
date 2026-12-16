@@ -204,6 +204,7 @@ secret_ref_manifests=(
   store-submissions-cronjob.yaml
   store-review-cronjob.yaml
   extended-metrics-cronjob.yaml
+  report-correction-cronjob.yaml
   realtime-spike-cronjob.yaml
 )
 
@@ -419,6 +420,12 @@ apply_image_manifest extended-metrics-cronjob.yaml
 extended_metrics_image="$(k -n "$namespace" get cronjob backoffice-extended-metrics -o 'jsonpath={.spec.jobTemplate.spec.template.spec.containers[0].image}')"
 if [[ "$extended_metrics_image" != "$image" ]]; then
   echo "공식 지표 collector 이미지가 배포 후보와 다릅니다." >&2
+  exit 1
+fi
+apply_image_manifest report-correction-cronjob.yaml
+report_correction_image="$(k -n "$namespace" get cronjob backoffice-metric-daily-reconcile -o 'jsonpath={.spec.jobTemplate.spec.template.spec.containers[0].image}')"
+if [[ "$report_correction_image" != "$image" ]]; then
+  echo "일일 보고 정정 작업의 이미지가 배포 후보와 다릅니다." >&2
   exit 1
 fi
 store_review_image="$(k -n "$namespace" get cronjob backoffice-store-reviews -o 'jsonpath={.spec.jobTemplate.spec.template.spec.containers[0].image}')"

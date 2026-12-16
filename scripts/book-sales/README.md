@@ -25,7 +25,7 @@ $PY scripts/book-sales/install_launchd.py --replace-source <기존_40자리_SHA>
 launchctl print gui/$(id -u)/xyz.seorilabs.book-sales
 ```
 
-`--session`은 현재 작업이 직접 배정받은 세션에만 사용한다. 예약 작업은 자기 프로세스 소유로 새 lease를 배정받고 `finally`에서 반납한다. 다른 작업의 세션은 지정하지 않는다. Mac이 자거나 꺼져 있으면 정시 수집을 보장하지 않는다. 잠든 동안 지난 예약은 깨어난 뒤 실행되며 최근 세 달 재조회로 누락을 보정한다.
+`--session`은 현재 작업이 직접 배정받은 세션에만 사용한다. 예약 작업은 자기 프로세스 소유로 새 lease를 배정받고 `finally`에서 반납한다. 다른 작업의 세션은 지정하지 않는다. 예약 실행은 `--retry`로 돌며 Edge 시작 지연, 다운로드 실패, 서버 연결 실패가 나면 10분 뒤와 30분 뒤에 새 세션으로 다시 읽는다. 마지막 시도까지의 결과만 한 번 보고한다. 재인증이 필요하거나 보고서 형식이 바뀐 경우는 다시 시도하지 않는다. 기다리는 동안 수동 실행은 `KDP_COLLECTION_ALREADY_RUNNING`으로 끝난다. Mac이 자거나 꺼져 있으면 정시 수집을 보장하지 않는다. 잠든 동안 지난 예약은 깨어난 뒤 실행되며 최근 세 달 재조회로 누락을 보정한다.
 
 API는 `GET /api/admin/book-sales?month=YYYY-MM`과 `POST /api/admin/book-sales`이며 기존 `x-admin-token`을 사용한다. HTTP 전송과 리다이렉트로 토큰이 외부에 나가는 것을 거부한다. 개발 환경의 localhost HTTP만 예외다. 정상 응답은 `state`, `lastAttemptAt`, `lastSuccessfulAt`, `periodEnd`, `sourceHash`, `books`, `totals`를 포함한다. `state=needs_input`의 이전 성공 수량은 현재 재수집 결과가 아니다.
 

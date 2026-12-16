@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import { transpileModule, ScriptTarget } from "typescript";
+import { parse, parseAllDocuments } from "yaml";
 
 const source = readFileSync("src/lib/report/daily-publication.ts", "utf8");
 function harness(changed: boolean, raced = false) {
@@ -48,4 +49,25 @@ test("해설 생성 중 최신 정정이 먼저 발행되면 오래된 해설을
   const h = harness(true, true);
   assert.deepEqual(await h.correct(new Date(), "2026-10-21"), {day:"2026-10-21",action:"none",version:5,requeued:0});
   assert.equal(h.analyses(),1); assert.equal(h.saves(),0);
+});
+
+test("8일 정정은 웹이 아니라 전용 작업 하나에서만 실행한다", () => {
+  const route = readFileSync("src/app/api/admin/metric-highlights/reconcile/route.ts", "utf8");
+  assert.doesNotMatch(route, /correctRecentDailyReports/u);
+  assert.match(route, /if \(day === null\)/u, "날짜 없는 호출은 거부합니다.");
+  assert.match(readFileSync("scripts/report-correction-worker.ts", "utf8"), /correctRecentDailyReports\(\)/u);
+  assert.doesNotMatch(readFileSync("k8s/proactive-cronjobs.yaml", "utf8"), /metric-highlights\/reconcile|backoffice-metric-daily-reconcile/u);
+  const cron = parse(readFileSync("k8s/report-correction-cronjob.yaml", "utf8"));
+  assert.equal(cron.metadata.name, "backoffice-metric-daily-reconcile");
+  assert.equal(cron.spec.concurrencyPolicy, "Forbid");
+  const container = cron.spec.jobTemplate.spec.template.spec.containers[0];
+  assert.deepEqual(container.command, ["node", "/app/scripts-dist/report-correction-worker.cjs"]);
+  assert.match(JSON.parse(readFileSync("package.json", "utf8")).scripts["build:scripts"], /scripts\/report-correction-worker\.ts/u);
+  // 해설 생성 설정이 웹과 다르면 같은 보고서의 문장이 발행본과 정정본에서 달라진다.
+  const web = parseAllDocuments(readFileSync("k8s/deployment.yaml", "utf8")).map((document) => document.toJS()).find((document) => document?.kind === "Deployment");
+  const value = (env: Array<{ name: string; value?: string }>, name: string) => env.find((one) => one.name === name)?.value;
+  for (const name of ["AUTH_URL", "CHAT_LLM_PROVIDER", "FEATURE_CLAUDE_ENABLED", "CLAUDE_CHAT_MODEL", "CLAUDE_CHAT_TIMEOUT_MS"]) {
+    assert.equal(value(container.env, name), value(web.spec.template.spec.containers[0].env, name), name);
+    assert.ok(value(container.env, name), name);
+  }
 });

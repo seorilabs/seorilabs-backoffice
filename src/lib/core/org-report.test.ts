@@ -284,7 +284,7 @@ const readSource = (relative: string) =>
 
 test("정정 라우트는 날짜 형식을 검증한다", () => {
   const route = readSource("src/app/api/admin/metric-highlights/reconcile/route.ts");
-  assert.match(route, /parseMetricDay\(raw\) === null/u);
+  assert.match(route, /parseMetricDay\(req\.nextUrl\.searchParams\.get\("day"\)\);\s+if \(day === null\)/u);
   assert.match(route, /correctDailyReport\(/u);
 });
 

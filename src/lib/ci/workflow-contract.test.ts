@@ -87,13 +87,15 @@ test("PR은 전체 build를 검증하고 main은 검증 뒤 production 이미지
     join(process.cwd(), ".github/workflows/migration-contract.yml"),
     "utf8",
   );
-  assert.match(migrationSource, /scenario: \[empty, cutover, slack_cutover, app_event_thread, operational_reports\]/);
+  assert.match(migrationSource, /scenario: \[empty, cutover, slack_cutover, app_event_thread, operational_reports, report_correction\]/);
   assert.match(migrationSource, /scripts\/test-migration-bootstrap\.sh/);
   assert.match(migrationSource, /scripts\/test-migration-cutover\.sh/);
   assert.match(migrationSource, /scripts\/test-slack-cutover\.ts/);
   assert.match(migrationSource, /scripts\/test-app-event-thread\.ts/);
   assert.match(migrationSource, /scripts\/test-incident-reminder\.ts/);
   assert.match(migrationSource, /scripts\/test-rank-report-scale\.ts/);
+  assert.match(migrationSource, /scripts\/test-ga4-export-alert\.ts/);
+  assert.match(migrationSource, /scripts\/test-recent-report-corrections\.ts/);
   assert.ok(migration.on?.workflow_call !== undefined);
 });
 
