@@ -1,0 +1,78 @@
+# 최근 8일의 발행본을 지금 원본과 대조해 달라진 날짜만 정정한다. 발행은 D-1을 내보내지만
+# 공급자 자료와 잔존율은 며칠 뒤까지 채워진다. 사실이 달라졌으면 같은 Slack 메시지를
+# 고치고, 같으면 아무것도 하지 않는다. 보고서 한 건이 4MB를 넘어 웹과 메모리를 나눠 쓰지
+# 않도록 전용 작업에서 하루씩 처리한다.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: backoffice-metric-daily-reconcile
+  namespace: platform
+  labels:
+    app.kubernetes.io/name: backoffice
+    app.kubernetes.io/component: report-correction
+spec:
+  schedule: "45 14 * * *" # 23:45 한국 시간
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 900
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 2700
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: backoffice
+            app.kubernetes.io/component: report-correction
+        spec:
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          nodeSelector:
+            kubernetes.io/hostname: rpi5
+          imagePullSecrets:
+            - name: registry-pull-cred
+          securityContext:
+            runAsUser: 10001
+            runAsGroup: 10001
+            fsGroup: 10001
+          containers:
+            - name: corrector
+              image: registry.vzyx.xyz/seorilabs/seorilabs-backoffice:latest
+              imagePullPolicy: Always
+              terminationMessagePolicy: FallbackToLogsOnError
+              workingDir: /app
+              command: ["node", "/app/scripts-dist/report-correction-worker.cjs"]
+              env:
+                - { name: NODE_ENV, value: production }
+                - { name: HOME, value: /tmp }
+                - { name: CHECKPOINT_DISABLE, value: "1" }
+                - { name: NODE_OPTIONS, value: "--dns-result-order=ipv4first --no-network-family-autoselection" }
+                # 보고서 링크와 해설 생성은 웹과 같은 값을 쓴다.
+                - { name: AUTH_URL, value: "https://backoffice.vzyx.xyz" }
+                - { name: CHAT_LLM_PROVIDER, value: "anthropic" }
+                - { name: FEATURE_CLAUDE_ENABLED, value: "true" }
+                - { name: CLAUDE_CHAT_MODEL, value: "claude-sonnet-5-5" }
+                - { name: CLAUDE_CHAT_TIMEOUT_MS, value: "180000" }
+                - name: CLAUDE_API_KEY_IH
+                  valueFrom:
+                    secretKeyRef:
+                      name: backoffice-secrets
+                      key: CLAUDE_API_KEY_IH
+                - name: DATABASE_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: backoffice-secrets
+                      key: DATABASE_URL
+              resources:
+                requests: { cpu: 100m, memory: 512Mi }
+                limits: { cpu: "1", memory: 1Gi }
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: { drop: ["ALL"] }
+              volumeMounts:
+                - { name: tmp, mountPath: /tmp }
+          volumes:
+            - name: tmp
+              emptyDir: {}

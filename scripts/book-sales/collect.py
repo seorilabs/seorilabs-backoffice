@@ -7,6 +7,7 @@ import json
 import os
 import shlex
 import sys
+import time
 import uuid
 from datetime import date, datetime, timezone, timedelta
 from pathlib import Path
@@ -19,6 +20,11 @@ from kdp_report import parse_report, ReportError
 
 ACCOUNT = 'kdp-wellknowngeek'
 MAX_API_BYTES = 24 * 1024 * 1024
+# Mac이 바쁘면 Edge 시작이나 다운로드가 제한 시간을 넘긴다. 조회만 하는 작업이라 새 세션으로 다시 읽는다.
+# 재인증이나 보고서 형식 변경은 다시 시도해도 같으므로 바로 끝낸다.
+RETRY_DELAYS = [600, 1800]
+TRANSIENT_ERRORS = ['KDP_BROWSER_UNAVAILABLE', 'KDP_DOWNLOAD_FAILED', 'KDP_COLLECTION_FAILED', 'KDP_BACKOFFICE_UNAVAILABLE']
+REPORTED_ERRORS = ['KDP_READBACK_MISMATCH', 'KDP_AUTH_REQUIRED', 'KDP_DOWNLOAD_FAILED', 'KDP_REPORT_INVALID', 'KDP_BROWSER_UNAVAILABLE']
 
 
 class CollectError(RuntimeError):
@@ -134,6 +140,10 @@ def batch_result(config, run_id, started_at, status, expected, verified, error_c
         'status': status, 'expected': expected, 'verified': verified, **({'errorCode': error_code} if error_code else {})}})
 
 
+def first_error(result):
+    return result.get('errorCode') or next((row['errorCode'] for row in result.get('results', []) if row.get('errorCode')), None)
+
+
 def collect(args):
     now = datetime.now(timezone.utc)
     windows = month_windows(now.astimezone(ZoneInfo('Asia/Seoul')).date(), args.since)
@@ -142,16 +152,23 @@ def collect(args):
     if config:
         api(config, month=windows[-1][0])
         batch_result(config, run_id, now, 'running', len(windows), 0)
-    try:
-        result = collect_months(args, now, windows, config)
-    except Exception as error:
-        code = str(error) if isinstance(error, (CollectError, ReportError)) and str(error) in ['KDP_READBACK_MISMATCH', 'KDP_AUTH_REQUIRED', 'KDP_DOWNLOAD_FAILED', 'KDP_REPORT_INVALID', 'KDP_BROWSER_UNAVAILABLE'] else 'KDP_COLLECTION_FAILED'
-        if config: batch_result(config, run_id, now, 'failed', len(windows), 0, code)
-        raise
+    for delay in [*(RETRY_DELAYS if args.retry else []), None]:
+        failure = None
+        try:
+            result = collect_months(args, now, windows, config)
+            code = first_error(result)
+        except Exception as error:
+            failure = error
+            code = str(error) if isinstance(error, (CollectError, ReportError)) and str(error) in [*REPORTED_ERRORS, 'KDP_BACKOFFICE_UNAVAILABLE'] else 'KDP_COLLECTION_FAILED'
+        if delay is None or code not in TRANSIENT_ERRORS: break
+        print(json.dumps({'retryAfterSeconds': delay, 'errorCode': code}), flush=True)
+        time.sleep(delay)
+    if failure:
+        if config: batch_result(config, run_id, now, 'failed', len(windows), 0, code if code in REPORTED_ERRORS else 'KDP_COLLECTION_FAILED')
+        raise failure
     if config:
         verified = sum(row['state'] in ['observed', 'empty'] for row in result.get('results', []))
-        error_code = result.get('errorCode') or next((row.get('errorCode') for row in result.get('results', []) if row.get('errorCode')), None)
-        batch_result(config, run_id, now, 'succeeded' if result['ok'] else 'failed', len(windows), verified, error_code)
+        batch_result(config, run_id, now, 'succeeded' if result['ok'] else 'failed', len(windows), verified, first_error(result))
     return result
 
 
@@ -160,6 +177,7 @@ def main():
     parser.add_argument('--since', help='초기 이력 시작 월, 생략하면 현재 월과 이전 두 달')
     parser.add_argument('--session', help='현재 작업이 소유한 기존 Edge 세션 ID')
     parser.add_argument('--dry-run', action='store_true', help='실제 다운로드와 파싱만 실행하고 서버에 보내지 않음')
+    parser.add_argument('--retry', action='store_true', help='예약 실행용. 일시 실패를 10분, 30분 뒤 다시 시도')
     parser.add_argument('--status', action='store_true', help='최근 월의 서버 저장 결과 조회')
     args = parser.parse_args()
     directory = Path.home() / '.local/state/seorilabs/book-sales'

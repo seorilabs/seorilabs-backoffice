@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "level": "L1",
+  "baseline": "a355c687025b93a51de6a23a8e8e581c16e11918",
+  "changedFeatures": [
+    "organization-reporting",
+    "collection-health",
+    "metric-collection-ledger-and-backfill",
+    "book-sales-collection"
+  ],
+  "environments": [
+    "dev"
+  ],
+  "redesign": false,
+  "foundationRerun": false,
+  "floorOverrides": [],
+  "release": {
+    "markets": [
+      "service"
+    ],
+    "until": "public"
+  }
+}

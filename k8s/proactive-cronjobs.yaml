@@ -462,54 +462,6 @@ spec:
                 capabilities:
                   drop: ["ALL"]
 ---
-# 하루 전 발행분을 지금 원본과 대조해 필요할 때만 정정한다. 발행은 D-1 을 내보내지만
-# 그 시점에 늦게 도착한 export 가 있을 수 있다 — 실측으로 전체 DAU 의 66% 를 차지하는
-# 앱이 10~34시간 뒤에 도착한다. 사실이 달라졌으면 같은 Discord 메시지를 고치고, 같으면
-# 아무것도 하지 않는다.
-apiVersion: batch/v1
-kind: CronJob
-metadata:
-  name: backoffice-metric-daily-reconcile
-  namespace: platform
-  labels:
-    app.kubernetes.io/name: backoffice
-spec:
-  schedule: "45 14 * * *" # 매일 14:45 UTC = 23:45 KST - 이전 발행분 정정
-  concurrencyPolicy: Forbid
-  successfulJobsHistoryLimit: 2
-  failedJobsHistoryLimit: 3
-  jobTemplate:
-    spec:
-      backoffLimit: 2
-      activeDeadlineSeconds: 300
-      template:
-        spec:
-          restartPolicy: Never
-          containers:
-            - name: trigger
-              terminationMessagePolicy: FallbackToLogsOnError
-              image: curlimages/curl:8.11.1
-              command:
-                - sh
-                - -c
-                - >-
-                  curl -fsS --max-time 280 -XPOST
-                  -H "x-admin-token: $ADMIN_TOKEN"
-                  http://backoffice.platform.svc.cluster.local/api/admin/metric-highlights/reconcile
-              env:
-                - name: ADMIN_TOKEN
-                  valueFrom:
-                    secretKeyRef:
-                      name: backoffice-secrets
-                      key: INTERNAL_ADMIN_TOKEN
-              securityContext:
-                runAsUser: 10001
-                runAsGroup: 10001
-                allowPrivilegeEscalation: false
-                readOnlyRootFilesystem: true
-                capabilities:
-                  drop: ["ALL"]
----
 # GA4 export 착지 시각 실측. 지표는 수집하지 않고, 아직 착지하지 않은 칸이 남은 앱에만
 # INFORMATION_SCHEMA 를 물어 landedAt 을 남긴다. 착지한 뒤에는 그 앱에 쿼리가 발생하지
 # 않으므로 하루 지나면 비용이 스스로 0 에 수렴한다.

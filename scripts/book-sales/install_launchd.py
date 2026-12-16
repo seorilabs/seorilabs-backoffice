@@ -13,6 +13,10 @@ LABEL = 'xyz.seorilabs.book-sales'
 FILES = ['collect.py', 'browser_task.py', 'kdp_report.py']
 
 
+def program(home, directory):
+    return [str(home / '.local/share/seorilabs/playwright/venv/bin/python'), str(directory / 'collect.py')]
+
+
 def previous_install(home, plist, expected):
     if plist.is_symlink() or plist.stat().st_uid != os.getuid(): raise RuntimeError('EXISTING_LAUNCH_AGENT_PRESERVED')
     original = plist.read_bytes()
@@ -24,7 +28,7 @@ def previous_install(home, plist, expected):
     for name in FILES:
         file = old / name
         if file.is_symlink() or hashlib.sha256(file.read_bytes()).hexdigest() != manifest['files'][name]: raise RuntimeError('INSTALL_HASH_MISMATCH')
-    if document.get('Label') != LABEL or document.get('WorkingDirectory') != str(old) or document.get('ProgramArguments') != [str(home / '.local/share/seorilabs/playwright/venv/bin/python'), str(old / 'collect.py')] or document.get('StartCalendarInterval') != {'Hour': 9, 'Minute': 0} or document.get('EnvironmentVariables', {}).get('TZ') != 'Asia/Seoul':
+    if document.get('Label') != LABEL or document.get('WorkingDirectory') != str(old) or document.get('ProgramArguments') not in [program(home, old), [*program(home, old), '--retry']] or document.get('StartCalendarInterval') != {'Hour': 9, 'Minute': 0} or document.get('EnvironmentVariables', {}).get('TZ') != 'Asia/Seoul':
         raise RuntimeError('EXISTING_LAUNCH_AGENT_PRESERVED')
     return original, document
 
@@ -79,14 +83,14 @@ def main():
     plist.parent.mkdir(parents=True, exist_ok=True)
     document = {
         'Label': LABEL,
-        'ProgramArguments': [str(home / '.local/share/seorilabs/playwright/venv/bin/python'), str(destination / 'collect.py')],
+        'ProgramArguments': [*program(home, destination), '--retry'],
         'StartCalendarInterval': {'Hour': 9, 'Minute': 0},
-        'ProcessType': 'Background', 'WorkingDirectory': str(destination),
+        'ProcessType': 'Standard', 'WorkingDirectory': str(destination),
         'EnvironmentVariables': {'PATH': '/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin', 'TZ': 'Asia/Seoul', 'PYTHONDONTWRITEBYTECODE': '1'},
         'StandardOutPath': str(logs / 'book-sales.log'), 'StandardErrorPath': str(logs / 'book-sales-error.log'),
     }
     if previous:
-        document = {**previous, 'ProgramArguments': document['ProgramArguments'], 'WorkingDirectory': document['WorkingDirectory']}
+        document = {**previous, 'ProgramArguments': document['ProgramArguments'], 'WorkingDirectory': document['WorkingDirectory'], 'ProcessType': document['ProcessType']}
     replace_agent(plist, document, original)
     print(json.dumps({'label': LABEL, 'sourceSha': sha, 'schedule': '매일 09:00 KST', 'plist': str(plist), 'installed': str(destination)}, ensure_ascii=False))
 

@@ -88,10 +88,17 @@ async function main() {
   const sourceIds = (await prisma.appMetricDaily.findMany({ orderBy: { id: "asc" } })).map((row) => row.id);
   await prisma.appMetricDaily.update({ where: { appId_date: { appId, date: toDbDay(day(6)) } }, data: { dau: 20, dauWeb: 20 } });
   await prisma.appMetricDaily.update({ where: { appId_date: { appId, date: toDbDay(day(9)) } }, data: { dau: 30, dauWeb: 30 } });
-  const first = await correctRecentDailyReports(now);
+  // 발행 전 문서와 구 형식도 날짜는 확인하지만 바꾸지 않는다. 정정 대상 세 날짜만 따로 본다.
+  const ignoredDays = [day(3), day(5)];
+  const correct = async (at: Date) => {
+    const run = await correctRecentDailyReports(at);
+    for (const result of run.results.filter((one) => ignoredDays.includes(one.day))) assert.deepEqual(result, { day: result.day, action: "none", version: null, requeued: 0 });
+    return { ...run, results: run.results.filter((one) => !ignoredDays.includes(one.day)) };
+  };
+  const first = await correct(now);
   assert.equal(first.from, day(8)); assert.equal(first.to, day(1));
   assert.deepEqual(first.results.map((result) => result.day), [day(1), day(2), day(6)]);
-  assert.equal(first.processed, 3); assert.equal(first.corrected, 3);
+  assert.equal(first.processed, 5); assert.equal(first.corrected, 3);
   assert.ok(first.results.every((result) => result.action === "corrected" && result.version === 2 && result.requeued === 1));
   assert.equal((await report(day(6))).doc.summary.ga4.dau, 20);
   assert.equal((await report(day(9))).doc.summary.ga4.dau, 10);
@@ -103,7 +110,7 @@ async function main() {
   for (const [date, expected] of original) assert.equal(afterFirstWeekly[date], expected.weekly, `정정일의 요일로 ${date} 발행본의 주간 분석을 바꾸면 안 됩니다.`);
   await markSyntheticSent();
   const settled = await state();
-  const repeated = await correctRecentDailyReports(new Date(now.getTime() + 60_000));
+  const repeated = await correct(new Date(now.getTime() + 60_000));
   assert.equal(repeated.corrected, 0);
   assert.ok(repeated.results.every((result) => result.action === "none" && result.version === 2 && result.requeued === 0));
   assert.deepEqual(await state(), settled, "같은 사실의 반복은 저장본과 알림을 변경하지 않습니다.");
@@ -114,7 +121,7 @@ async function main() {
   triggerCreated = true;
   let databaseFailure: unknown;
   const nextDay = now.getTime() + 86_400_000;
-  try { await correctRecentDailyReports(new Date(nextDay + 120_000)); } catch (error) { databaseFailure = error; }
+  try { await correct(new Date(nextDay + 120_000)); } catch (error) { databaseFailure = error; }
   assert.ok(databaseFailure, "중간 날짜의 실제 DB 실패를 호출자가 받아야 합니다.");
   assert.match(String(databaseFailure), /QA_MID_CORRECTION_FAILURE/);
   assert.equal((await report(day(1))).version, 3);
@@ -125,7 +132,7 @@ async function main() {
   const firstDeliveries = await prisma.notificationDelivery.findMany({ where: { eventId: firstEvent.id } });
   await save("partial-database-failure", { error: String(databaseFailure), state: await state() });
   executeTestDdl(`DROP TRIGGER ${trigger}`); triggerCreated = false;
-  const retry = await correctRecentDailyReports(new Date(nextDay + 180_000));
+  const retry = await correct(new Date(nextDay + 180_000));
   assert.deepEqual(retry.results.map((result) => [result.day, result.action, result.version, result.requeued]), [[day(1), "none", 3, 0], [day(2), "corrected", 3, 1], [day(6), "corrected", 3, 1]]);
   assert.deepEqual(await prisma.orgReportDaily.findUniqueOrThrow({ where: { date: toDbDay(day(1)) } }), completedFirst);
   assert.deepEqual(await prisma.notificationEvent.findUniqueOrThrow({ where: { id: firstEvent.id } }), firstEvent);
@@ -133,7 +140,7 @@ async function main() {
   assert.equal((await report(day(6))).doc.summary.ga4.dau, 16);
   await markSyntheticSent();
   const afterRetry = await state();
-  const finalRepeat = await correctRecentDailyReports(new Date(nextDay + 240_000));
+  const finalRepeat = await correct(new Date(nextDay + 240_000));
   assert.equal(finalRepeat.corrected, 0);
   assert.ok(finalRepeat.results.every((result) => result.action === "none" && result.version === 3 && result.requeued === 0));
   assert.deepEqual(await state(), afterRetry);

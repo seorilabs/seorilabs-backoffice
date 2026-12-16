@@ -35,6 +35,7 @@ MANIFESTS=(
   k8s/keyword-collection-cronjob.yaml
   k8s/store-review-cronjob.yaml
   k8s/extended-metrics-cronjob.yaml
+  k8s/report-correction-cronjob.yaml
   k8s/store-submissions-cronjob.yaml
   k8s/vault-rag.yaml
   k8s/fleet-parity-wave-job.yaml

@@ -34,6 +34,12 @@ class InstallTests(unittest.TestCase):
             document = {'Label': LABEL, 'WorkingDirectory': str(old), 'ProgramArguments': [str(home / '.local/share/seorilabs/playwright/venv/bin/python'), str(old / 'collect.py')], 'StartCalendarInterval': {'Hour': 9, 'Minute': 0}, 'EnvironmentVariables': {'TZ': 'Asia/Seoul'}}
             plist.write_bytes(plistlib.dumps(document))
             self.assertEqual(previous_install(home, plist, sha)[1], document)
+            retried = {**document, 'ProgramArguments': [*document['ProgramArguments'], '--retry']}
+            plist.write_bytes(plistlib.dumps(retried))
+            self.assertEqual(previous_install(home, plist, sha)[1], retried)
+            plist.write_bytes(plistlib.dumps({**document, 'ProgramArguments': [*document['ProgramArguments'], '--dry-run']}))
+            with self.assertRaises(RuntimeError): previous_install(home, plist, sha)
+            plist.write_bytes(plistlib.dumps(document))
             (old / 'collect.py').write_bytes(b'changed')
             with self.assertRaises(RuntimeError): previous_install(home, plist, sha)
 

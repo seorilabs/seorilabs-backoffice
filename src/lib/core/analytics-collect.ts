@@ -18,6 +18,8 @@ import {
   type ObservationInput,
 } from "@/lib/analytics/coverage";
 import { ga4ObservationState } from "@/lib/analytics/observation";
+import { datasetAbsenceExpected, exportDaysToVerify, isMissingDataset, missingExportDays } from "@/lib/analytics/ga4-landing";
+import { queryEventCounts } from "@/lib/ga4/event-counts";
 import {
   queryDailyActivity,
   queryCohortRetention,
@@ -54,7 +56,8 @@ export interface CollectResult {
   upserts: number; // 저장된 (앱×날짜) row 수
   observed: number; // 값이 있는 칸
   empty: number; // 테이블은 있는데 활동이 0 인 칸
-  notLanded: number; // export 가 아직 오지 않은 칸
+  notLanded: number; // export 테이블이 없는 칸(지연 또는 이벤트가 없는 날)
+  missingExports: { slug: string; detail: string }[]; // 이벤트가 있었는데 테이블이 없는 앱
   skipped: string[]; // 매핑 없어 제외된 앱 slug
   errors: { slug: string; error: string }[];
 }
@@ -117,6 +120,7 @@ export async function collectMetrics(
     observed: 0,
     empty: 0,
     notLanded: 0,
+    missingExports: [],
     skipped,
     errors: [],
   };
@@ -196,6 +200,15 @@ export async function collectMetrics(
         else result.empty++;
       }
       await recordObservations(observations, now);
+      const verify = exportDaysToVerify(end, observations.filter((row) => row.state === "not_landed").map((row) => row.day));
+      if (verify.length) {
+        // 조회하지 못하면 정상이라고 볼 근거가 없으므로 확인이 필요한 상태로 알린다.
+        const missing = await queryEventCounts(target.ga4.dataset, verify[0], verify.at(-1)!).then(
+          (counts) => missingExportDays(verify, counts).map((day) => day.slice(5)).join(", "),
+          (error) => { console.error("[analytics-collect] GA4 이벤트 유무 확인 실패", target.slug, error); return "이벤트 유무 확인 실패"; },
+        );
+        if (missing) result.missingExports.push({ slug: target.slug, detail: missing });
+      }
       const valid = observations.filter((row) => ["observed", "empty"].includes(row.state));
       await completeCollection(attempt.id, {
         status: valid.length === observations.length ? "observed" : valid.length ? "partial" : "not_landed",
@@ -203,6 +216,20 @@ export async function collectMetrics(
         coverage: { from: days[0], to: end, observed: valid.length, expected: observations.length, account: `${target.ga4.firebaseProject}.${target.ga4.dataset}`, credentialId: "shared/gcp/ga4-fleet-reader" },
       });
     } catch (e) {
+      // 한 번이라도 내보내기가 도착했던 앱의 데이터셋이 사라졌으면 정상 대기가 아니다.
+      const awaitingFirstExport = isMissingDataset(e)
+        && await prisma.metricCollectionLedger.count({ where: { source: "ga4", appId: target.appId, landedAt: { not: null } } }) === 0
+        && await queryEventCounts(target.ga4.dataset, days[0], end).then(
+          (counts) => datasetAbsenceExpected(end, counts),
+          (error) => { console.error("[analytics-collect] GA4 이벤트 유무 확인 실패", target.slug, error); return false; },
+        );
+      if (awaitingFirstExport) {
+        // 이벤트가 없어 GA4가 데이터셋을 만들지 않았다. 조회 실패가 아니라 아직 자료가 없는 상태다.
+        await recordObservations(days.map((day) => ({ source: "ga4" as const, appId: target.appId, day, state: "not_landed" as const, detail: "GA4 이벤트가 없어 내보내기 데이터셋이 아직 없음" })), now);
+        result.notLanded += days.length;
+        await completeCollection(attempt.id, { status: "not_landed", errorCode: "GA4_FIRST_EXPORT_PENDING", coverage: { from: days[0], to: end, observed: 0, expected: days.length, account: `${target.ga4.firebaseProject}.${target.ga4.dataset}`, credentialId: "shared/gcp/ga4-fleet-reader" } });
+        continue;
+      }
       const error = (e as Error).message.slice(0, 300);
       result.errors.push({ slug: target.slug, error });
       await completeCollection(attempt.id, { status: /403|401/.test(error) ? "needs_input" : "failed", errorCode: /403|401/.test(error) ? "SOURCE_PERMISSION_REQUIRED" : "SOURCE_COLLECTION_FAILED" });
@@ -215,6 +242,12 @@ export async function collectMetrics(
   }
 
   await completeCollection(run.id, { status: result.errors.length === result.targetApps ? "failed" : result.errors.length || result.notLanded ? "partial" : "observed", coverage: { from: days[0], to: end, targetApps: targets.length, upserts: result.upserts, notLanded: result.notLanded, errors: result.errors.length, metricInsight: metricCollectionSnapshot("ga4", end, collectionFailedEntirely(result) ? "failed" : result.errors.length || result.notLanded ? "partial" : "observed", insightPoints) as unknown as Prisma.InputJsonObject } });
-  await recordCollectionIssue({job:opts.job ?? "backoffice-analytics-collect",runId:opts.runId ?? run.id,at:new Date(),failed:result.errors.length>0 || result.notLanded>0,target:"GA4 앱 사용 지표",items:[...result.errors.map(row=>`${row.slug}: 수집 실패`),...(result.notLanded?[`원본 미착지 ${result.notLanded}개 앱·날짜`]:[])],period:`${days[0]} ~ ${end}`,cause:result.errors.length ? "원본 조회 실패 또는 권한 확인 필요" : "기준 기간의 원본 미착지",action:"수집 원장에서 실패한 앱·날짜를 확인하고 공급자 권한 또는 원본 도착을 확인하세요."});
+  // 이벤트가 없는 날은 테이블도 없으므로 미착지 칸 수만으로는 알리지 않는다.
+  const issue = result.errors.length > 0 || result.missingExports.length > 0;
+  await recordCollectionIssue({ job: opts.job ?? "backoffice-analytics-collect", runId: opts.runId ?? run.id, at: new Date(), failed: issue,
+    target: "GA4 앱 사용 지표", period: `${days[0]} ~ ${end}`,
+    items: [...result.errors.map((row) => `${row.slug}: 수집 실패`), ...result.missingExports.map((row) => `${row.slug}: 내보내기 누락 (${row.detail})`)],
+    cause: result.errors.length ? "원본 조회 실패 또는 권한 확인 필요" : "GA4에 이벤트가 있는데 BigQuery 내보내기가 도착하지 않음",
+    action: "수집 원장에서 해당 앱·날짜를 확인하고 공급자 권한 또는 GA4의 BigQuery 내보내기 연결을 확인하세요." });
   return result;
 }
