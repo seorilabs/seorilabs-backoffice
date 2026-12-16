@@ -17,7 +17,7 @@ export function listingLaunchDays(miniApps: readonly ConsoleMiniApp[]): Record<s
 
 /**
  * 콘솔에서 운영 중인데 수집 목록에 없는 미니앱을 알리고, 목록에 있는 앱의 첫 출시일을 돌려준다.
- * 목록 조회가 실패해도 이미 등록된 앱의 지표 수집은 계속한다.
+ * 목록 조회가 실패해도 자료가 저장된 앱의 지표 수집은 계속하고, 첫 수집 전인 앱은 다음 회차로 미룬다.
  */
 export async function checkConsoleListings(source: Pick<McpConsoleMetricsSource, "listMiniApps">, runId: string, now: Date): Promise<Record<string, string>> {
   let miniApps: ConsoleMiniApp[] = [];

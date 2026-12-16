@@ -54,6 +54,8 @@ async function main() {
 
   const failed = await check({ listGa4PropertyIds: async () => { throw new Error("GA4_ADMIN_HTTP_403"); } });
   assert.deepEqual(failed.unverified, ["GA4 속성 확인 실패"]); assert.equal(failed.status, "OPEN");
+  const invisible = await check({ listGa4PropertyIds: async () => [] });
+  assert.deepEqual(invisible.unverified, ["GA4 속성 확인 실패"], "속성이 하나도 보이지 않으면 누락 없음으로 보지 않습니다.");
   console.log(JSON.stringify({ ok: true, cases: sequence, fixtureOnly: true }));
 }
 

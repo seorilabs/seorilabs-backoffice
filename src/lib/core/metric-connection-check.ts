@@ -34,8 +34,11 @@ async function connectionApps(now: Date): Promise<ConnectionApp[]> {
 /** 이벤트가 들어오는 GA4 속성이 있는데 수집하지 않는 앱. */
 async function ga4Gaps(apps: ConnectionApp[], now: Date, ports: typeof defaultPorts): Promise<string[]> {
   const end = lastElapsedMetricDay(now);
+  const propertyIds = await ports.listGa4PropertyIds();
+  // 수집 계정이 접근 권한을 잃으면 오류가 아니라 빈 목록이 온다.
+  if (!propertyIds.length) throw new Error("GA4_PROPERTIES_NOT_VISIBLE");
   const gaps: string[] = [];
-  for (const propertyId of unconnectedGa4Properties(await ports.listGa4PropertyIds(), apps)) {
+  for (const propertyId of unconnectedGa4Properties(propertyIds, apps)) {
     const app = appMissingGa4(await ports.readGa4PropertyStreams(propertyId), apps);
     if (!app) continue;
     const counts = await ports.queryEventCounts(`analytics_${propertyId}`, shiftMetricDay(end, 1 - RECENT_EVENT_DAYS), end);
