@@ -41,6 +41,8 @@ const FALLBACK: Record<string, Ga4Target> = {
     firebaseProject: "spiritgate-defenders",
     dataset: "analytics_549931858",
   },
+  // 빌드 대상과 스토어 패키지가 달라 중앙 설정을 만들 수 없는 동안 이 표로 수집한다.
+  "bakehand": { firebaseProject: "bakehand", dataset: "analytics_564228167" },
 };
 
 export interface AppGa4Fields {

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  AIT_EXCLUDED_MINI_APPS,
   AIT_LISTINGS,
   AIT_MINIAPP_BY_SLUG,
   listingsForSlug,
@@ -112,10 +113,17 @@ test("공개된 조물조물 리스팅은 jomul의 75479 primary로 사용한다
   assert.equal(AIT_MINIAPP_BY_SLUG["jomul"], 75479);
 });
 
+test("12월에 추가한 6개 앱은 콘솔의 실제 미니앱을 primary로 사용한다", () => {
+  const added = { "alley-market-match": 67829, "lord-ledger": 67886, "spiritgate-defenders": 73139, bloomhand: 94928, vernhald: 95907, jangi: 101985 };
+  for (const [slug, miniAppId] of Object.entries(added)) assert.equal(primaryListingForSlug(slug)?.miniAppId, miniAppId, slug);
+});
+
 test("운영 종료한 vocab-swipe 리스팅은 수집 대상에서 제외한다", () => {
   assert.deepEqual(listingsForSlug("vocab-swipe"), []);
   assert.equal(primaryListingForSlug("vocab-swipe"), undefined);
   assert.equal(AIT_MINIAPP_BY_SLUG["vocab-swipe"], undefined);
+  assert.ok(AIT_EXCLUDED_MINI_APPS.has(36976));
+  assert.ok(AIT_LISTINGS.every((listing) => !AIT_EXCLUDED_MINI_APPS.has(listing.miniAppId)));
 });
 
 // 무결성: miniAppId 는 리스팅 전역 유일(저장 유니크 키 전제).

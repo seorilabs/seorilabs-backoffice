@@ -62,6 +62,7 @@ jobs:
           pnpm exec tsx scripts/test-incident-reminder.ts
           pnpm exec tsx scripts/test-rank-report-scale.ts
           pnpm exec tsx scripts/test-ga4-export-alert.ts
+          pnpm exec tsx scripts/test-metric-connections.ts
       - if: matrix.scenario == 'report_correction'
         run: |
           pnpm prisma migrate deploy

@@ -5,6 +5,7 @@ import { AIT_LISTINGS } from "../src/lib/analytics/ait-apps";
 import { prisma } from "../src/lib/prisma";
 import { createConsoleReader } from "../src/lib/analytics/console-sync/client";
 
+import { CONSOLE_CONNECTION_JOB, checkConsoleListings } from "../src/lib/analytics/console-sync/listing-check";
 import { collectConsoleMetrics, withConsoleCollectionLock } from "../src/lib/analytics/console-sync/collect";
 import { McpConsoleMetricsSource } from "../src/lib/analytics/console-sync/source";
 import { startConsoleFixture } from "./console-metrics/fixture-server";
@@ -19,8 +20,9 @@ async function main() {
     apps.push(await prisma.app.create({ data: { slug: listing.appSlug, displayName: "격리 지표 QA", repoFullName: `qa/${listing.appSlug}`, type: "GAME", engine: "GODOT", marketTargets: ["ait"], aitWorkspaceId: 38345, aitMiniAppId: listing.miniAppId } }));
   }
   const app = apps.find((app) => app.slug === "lizard-tycoon")!;
-  const launches = Object.fromEntries(AIT_LISTINGS.map((listing) => [`${listing.appSlug}#${listing.miniAppId}`, "2026-10-10"]));
   const fixture = await startConsoleFixture(); const now = new Date("2026-10-12T01:00:00Z");
+  const listed = AIT_LISTINGS.map((listing) => ({ miniAppId: listing.miniAppId, title: listing.label, miniAppStatus: "LIVE", firstReleaseDate: [2026, 10, 10] }));
+  const connectionIncident = () => prisma.operationalIncident.findFirst({ where: { kind: CONSOLE_CONNECTION_JOB }, orderBy: { firstDetectedAt: "desc" } });
   const credential = { credentialId: "shared/apps-in-toss/console-oauth" as const, clientId: "mcp-gateway" as const, refreshToken: "fixture-refresh" };
   const other = new PrismaClient();
   let reader: Awaited<ReturnType<typeof createConsoleReader>> | undefined;
@@ -33,6 +35,18 @@ async function main() {
       const source = new McpConsoleMetricsSource(reader); await source.verifyWorkspace(); fixture.state.rateLimits = 1;
       const blocked = await collectConsoleMetrics(source, now);
       assert.equal(blocked.state, "partial"); assert.equal(blocked.results.length, 0); assert.equal(blocked.blocked.length, AIT_LISTINGS.length);
+      // 목록 조회 실패는 알리되 출시일을 만들어내지 않는다.
+      fixture.state.failListings = true;
+      assert.deepEqual(await checkConsoleListings(source, "listing-1", now), {});
+      assert.match(JSON.stringify((await connectionIncident())?.evidence), /목록 확인 실패/u);
+      fixture.state.failListings = false;
+      fixture.state.miniApps = [...listed, { miniAppId: 999001, title: "새 게임", miniAppStatus: "LIVE", firstReleaseDate: [2026, 10, 9] }];
+      await checkConsoleListings(source, "listing-2", now);
+      const missing = await connectionIncident();
+      assert.equal(missing?.status, "OPEN"); assert.match(JSON.stringify(missing?.evidence), /새 게임\(999001\)/u);
+      fixture.state.miniApps = listed;
+      const launches = await checkConsoleListings(source, "listing-3", now);
+      assert.equal((await connectionIncident())?.status, "RECOVERED");
       return collectConsoleMetrics(source, now, launches);
     });
     assert.ok("results" in result); assert.equal(result.results.find((r) => r.window.slug === app.slug)?.upserts, 2);

@@ -10,7 +10,7 @@ import { prisma } from "@/lib/prisma";
 const JOB = "backoffice-analytics-collect";
 const now = new Date("2026-12-16T01:00:00Z"); // 기준일 2026-12-15, 창 12-06~12-15
 const days = Array.from({ length: 10 }, (_, index) => `2026-12-${String(6 + index).padStart(2, "0")}`);
-type Fixture = { landed: string[] | "missing-dataset" | "denied"; events: Record<string, number> | "unavailable" };
+type Fixture = { landed: string[] | "missing-dataset" | "denied"; events: Record<string, number> | "unavailable"; linkedDay?: string | null };
 
 async function main() {
   const url = new URL(process.env.DATABASE_URL ?? "");
@@ -25,7 +25,7 @@ async function main() {
         collectMetrics(new Date(${JSON.stringify(now.toISOString())}), { appId: process.env.QA_APP_ID, windowDays: 10, runId: process.env.QA_RUN_ID })
           .then((result) => console.log(JSON.stringify(result)), (error) => { console.error(error); process.exitCode = 1; }).finally(() => prisma.$disconnect());` },
       plugins: [{ name: "provider-boundary", setup(builder) {
-        builder.onResolve({ filter: /\/ga4\/(bigquery|event-counts)$/ }, ({ path }) => ({ path, namespace: "qa" }));
+        builder.onResolve({ filter: /\/ga4\/(bigquery|event-counts|admin)$/ }, ({ path }) => ({ path, namespace: "qa" }));
         builder.onLoad({ filter: /bigquery$/, namespace: "qa" }, () => ({ loader: "js", contents: `const fixture = JSON.parse(process.env.QA_FIXTURE);
           export async function queryLandedEventTables() {
             if (fixture.landed === "missing-dataset") throw new Error("Not found: Dataset qa-fixture:analytics_123456");
@@ -39,6 +39,8 @@ async function main() {
             if (fixture.events === "unavailable") throw new Error("fixture unavailable");
             return new Map(Object.entries(fixture.events));
           }` }));
+        builder.onLoad({ filter: /admin$/, namespace: "qa" }, () => ({ loader: "js", contents: `const fixture = JSON.parse(process.env.QA_FIXTURE);
+          export async function queryExportLinkedDay() { return fixture.linkedDay === undefined ? "2026-11-01" : fixture.linkedDay; }` }));
       } }] });
 
     let sequence = 0;
@@ -57,6 +59,9 @@ async function main() {
     assert.deepEqual(pending.result.errors, []); assert.equal(pending.result.notLanded, 10);
     assert.deepEqual([...new Set(pending.states)], ["not_landed"]);
 
+    const justLinked = await collect({ landed: "missing-dataset", events: { "2026-12-08": 5, "2026-12-11": 9 }, linkedDay: "2026-12-11" });
+    assert.equal(justLinked.status, null, "내보내기를 켜기 전의 이벤트는 누락이 아닙니다."); assert.deepEqual(justLinked.result.errors, []);
+
     const overdue = await collect({ landed: "missing-dataset", events: { "2026-12-08": 5 } });
     assert.equal(overdue.status, "OPEN"); assert.equal(overdue.result.errors.length, 1); assert.match(overdue.evidence, /수집 실패/u);
     const unverified = await collect({ landed: "missing-dataset", events: "unavailable" });
@@ -73,6 +78,11 @@ async function main() {
     const quiet = await collect({ landed: without("2026-12-10"), events: {} });
     assert.equal(quiet.status, "RECOVERED", "이벤트가 없던 날은 장애로 남기지 않습니다.");
     assert.equal(quiet.states[days.indexOf("2026-12-10")], "not_landed", "원장은 활동 0으로 바꾸지 않습니다.");
+
+    const beforeLink = await collect({ landed: without("2026-12-07", "2026-12-10"), events: { "2026-12-07": 3, "2026-12-10": 4 }, linkedDay: "2026-12-07" });
+    assert.equal(beforeLink.status, "OPEN"); assert.deepEqual(beforeLink.result.missingExports.map((row) => row.detail), ["12-10"]);
+    const unlinked = await collect({ landed: without("2026-12-07", "2026-12-10"), events: { "2026-12-07": 3, "2026-12-10": 4 }, linkedDay: null });
+    assert.deepEqual(unlinked.result.missingExports.map((row) => row.detail), ["12-07, 12-10"], "연결이 사라지면 이벤트가 있는 날을 모두 알립니다.");
 
     const unknown = await collect({ landed: without("2026-12-10"), events: "unavailable" });
     assert.equal(unknown.status, "OPEN"); assert.match(unknown.evidence, /이벤트 유무 확인 실패/u);

@@ -19,6 +19,11 @@ test("resolveGa4Target 는 DB 값이 없으면 fallback 표를 쓴다", () => {
   });
 });
 
+test("resolveGa4Target 는 중앙 설정이 없는 bakehand 를 fallback 매핑으로 수집한다", () => {
+  assert.deepEqual(resolveGa4Target({ slug: "bakehand", firebaseProject: null, ga4Dataset: null, configRevisions: [] }),
+    { firebaseProject: "bakehand", dataset: "analytics_564228167" });
+});
+
 test("resolveGa4Target 는 foam-party fallback 매핑을 반환한다(키 오타/dataset 회귀 방지)", () => {
   const t = resolveGa4Target({ slug: "foam-party", firebaseProject: null, ga4Dataset: null });
   assert.deepEqual(t, {

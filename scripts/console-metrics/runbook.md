@@ -85,7 +85,7 @@ bash scripts/console-metrics/push.sh /tmp/console-metrics-payload.json
 
 ## 5. 전용 파드 준비·인증 검증
 
-`src/lib/analytics/console-sync/`는 고정 MCP 주소와 5개 조회 도구만 호출한다. SDK는 수치 생성에
+`src/lib/analytics/console-sync/`는 고정 MCP 주소와 6개 조회 도구만 호출한다. SDK는 수치 생성에
 모델을 사용하지 않는다. MiniMax는 저장된 값의 기존 분석에만 사용한다. DB advisory lock을
 OAuth 갱신 전에 잡고 동시 조회 최대 2, HTTP 최대 3시도를 전체 25초 예산 안에서 수행하며 SDK 도구 timeout은 30초다. 대기와 OAuth 갱신에도 같은 취소 signal을 전달한다. 429 대기 시각은 공유하고, 긴 Retry-After·시도 소진이면 후속 조회를 멈춰 부분 완료로 남긴다.
 `invalid_grant`·401 재시도 실패·403이면 재인증 필요로 중단한다. [승인된 v2](../../docs/design/2026-10-12-console-sync-pod/rotation-v2.md)는 `shared/apps-in-toss/console-oauth`에 한해 Secret Manager를 운영 정본으로 사용하고 정상 자동 회전의 불변 버전 보존 정책을 승인했다. 운영 전환·IAM/리소스 적용은 별도 승인이다.
@@ -101,9 +101,9 @@ OAuth 갱신 전에 잡고 동시 조회 최대 2, HTTP 최대 3시도를 전체
 - `AIT_CONSOLE_WIF_AUDIENCE`: 승인된 WIF provider audience. projected subject JWT는 `/run/secrets/ait-console-wif/token`에서만 읽는다.
 - grant payload: 고정 `credentialId`, `clientId`(`mcp-gateway`), `generation`, `refreshToken`, `accessToken`, `expiresAt`(Unix ms). runtime generation과 정확히 같아야 한다.
 - `DATABASE_URL`: 검증·수집 환경 DB. 검사 모드도 수집과 같은 잠금을 사용하며 지표는 쓰지 않는다.
-- `AIT_CONSOLE_CONFIRMED_LAUNCHES`: 신규 리스팅 백필의 확인된 출시일을 이번 실행에만 전달하는
-  `{"slug#miniAppId":"YYYY-MM-DD"}` 입력. provider 근거를 먼저 확인하고 새로운 설정 정본으로 저장하지 않는다.
-  입력 없는 신규 리스팅은 추측하지 않고 부분 완료·출시일 필요로 남긴다.
+
+신규 리스팅의 첫 수집은 콘솔 미니앱 목록의 첫 출시일부터 시작한다. 목록을 조회하지 못했거나 출시일이 없으면
+추측하지 않고 부분 완료·출시일 필요로 남긴다. 같은 목록에서 운영 중인데 수집 목록에 없는 미니앱을 찾아 알린다.
 
 등록된 credential 환경에서 실행한다. 명령·로그에 비밀값을 넣지 않는다.
 
