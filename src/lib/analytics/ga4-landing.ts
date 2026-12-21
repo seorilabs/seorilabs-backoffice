@@ -1,4 +1,5 @@
 import { metricDaysBetween } from "@/lib/analytics/metric-day";
+import type { StreamEventCount } from "@/lib/ga4/event-counts";
 
 // GA4는 이벤트가 하나도 없는 날의 일별 내보내기 테이블을 만들지 않는다. 테이블이 없다는
 // 사실만으로는 지연인지 활동이 없는 날인지 알 수 없어, GA4 자체 집계의 이벤트 수를 함께 본다.
@@ -16,12 +17,18 @@ export function exportDaysToVerify(end: string, notLanded: readonly string[]): s
   });
 }
 
-/**
- * 내보내기를 켠 날까지는 이벤트가 있어도 테이블이 없는 것이 정상이다(순수).
- * 연결이 없으면(null) 거르지 않아, 이벤트가 있는 날이 모두 누락으로 남는다.
- */
-export function eventsAfterExportLink(eventCounts: ReadonlyMap<string, number>, linkedDay: string | null): Map<string, number> {
-  return new Map([...eventCounts].filter(([day]) => linkedDay === null || day > linkedDay));
+/** 각 스트림의 연결일 다음 날부터 센다. 이력이 없으면 속성 연결일을 적용한다. */
+export function eventsAfterExportLink(
+  events: readonly StreamEventCount[],
+  linkedDay: string | null,
+  streamLinkedDays: ReadonlyMap<string, string> = new Map(),
+): Map<string, number> {
+  const totals = new Map<string, number>();
+  for (const { day, streamId, count } of events) {
+    const cutoff = streamLinkedDays.get(streamId) ?? linkedDay;
+    if (cutoff === null || day > cutoff) totals.set(day, (totals.get(day) ?? 0) + count);
+  }
+  return totals;
 }
 
 /** 이벤트가 있었는데 내보내기 테이블이 없는 날만 고른다(순수). */

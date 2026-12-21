@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { listGa4PropertyIds, queryExportLinkedDay, readGa4PropertyStreams } from "./admin";
+import { listGa4PropertyIds, queryDailyExportLink, readGa4PropertyStreams } from "./admin";
 
 test("모든 페이지의 속성을 모으고 계정에 속성이 없어도 읽는다", async () => {
   const paths: string[] = [];
@@ -21,10 +21,15 @@ test("스트림에서 패키지, 번들, 웹 호스트만 꺼내고 주소가 �
   assert.deepEqual((await readGa4PropertyStreams("12", async () => ({}))).webHosts, []);
 });
 
-test("내보내기를 켠 날은 한국 달력일이고, 연결이 없거나 꺼져 있으면 null이다", async () => {
-  const link = (createTime: string, dailyExportEnabled = true) => ({ createTime, dailyExportEnabled });
-  assert.equal(await queryExportLinkedDay("analytics_11", async () => ({ bigqueryLinks: [link("2026-12-16T15:12:24.234Z")] })), "2026-12-17");
-  assert.equal(await queryExportLinkedDay("analytics_11", async () => ({ bigqueryLinks: [link("2026-12-16T03:12:24Z", false)] })), null);
-  assert.equal(await queryExportLinkedDay("analytics_11", async () => ({})), null);
-  await assert.rejects(queryExportLinkedDay("other", async () => ({})));
+test("일별 내보내기 연결의 한국 달력일과 같은 속성의 스트림을 읽는다", async () => {
+  const name = "properties/11/bigQueryLinks/link";
+  const link = (createTime: string, dailyExportEnabled = true) => ({
+    name, createTime, dailyExportEnabled, exportStreams: ["properties/11/dataStreams/42", "properties/12/dataStreams/97"],
+  });
+  assert.deepEqual(await queryDailyExportLink("analytics_11", async () => ({ bigqueryLinks: [link("2026-12-16T15:12:24.234Z")] })), {
+    name, linkedDay: "2026-12-17", streamIds: ["42"],
+  });
+  assert.equal(await queryDailyExportLink("analytics_11", async () => ({ bigqueryLinks: [link("2026-12-16T03:12:24Z", false)] })), null);
+  assert.equal(await queryDailyExportLink("analytics_11", async () => ({})), null);
+  await assert.rejects(queryDailyExportLink("other", async () => ({})));
 });

@@ -2,6 +2,7 @@
 
 | 날짜 | 설계와 승인 | 실행 |
 | --- | --- | --- |
+| 2026-12-21 | [GA4 스트림별 내보내기 누락 판정](2026-12-21-ga4-stream-export-dates/design.md) — 사용자 “구현·검증 후 운영 배포까지 승인”, 설계 버전 `23e9ef7` | [#609](https://github.com/seorilabs/seorilabs-backoffice/issues/609) |
 | 2026-12-16 | [새 앱의 지표 연결 누락 점검](2026-12-16-new-app-metric-connections/design.md) — 사용자 “진행해라.”, L1 개발 환경과 운영 배포 | [#606](https://github.com/seorilabs/seorilabs-backoffice/issues/606) |
 | 2026-12-16 | [밤 정정 작업 분리, GA4 수집 장애 조건, KDP 예약 재시도](2026-12-16-report-correction-and-ga4-alert/design.md) — 사용자 “따로조사한 문제들도 고치자”, L1 개발 환경과 운영 배포·수집기 교체 | [#604](https://github.com/seorilabs/seorilabs-backoffice/issues/604) |
 | 2026-12-16 | [순위보고 복구, KDP의 NAS 보관 제거, 실패 재알림](2026-12-16-rank-report-memory-and-kdp/design.md) — 사용자 “1. 진행해라. 2. NAS 보관은 필요없다. 진행해라”, L1 개발 환경과 운영 배포·수집기 교체 | [#602](https://github.com/seorilabs/seorilabs-backoffice/issues/602) |

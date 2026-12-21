@@ -19,8 +19,9 @@ import {
 } from "@/lib/analytics/coverage";
 import { ga4ObservationState } from "@/lib/analytics/observation";
 import { datasetAbsenceExpected, eventsAfterExportLink, exportDaysToVerify, isMissingDataset, missingExportDays } from "@/lib/analytics/ga4-landing";
-import { queryEventCounts } from "@/lib/ga4/event-counts";
-import { queryExportLinkedDay } from "@/lib/ga4/admin";
+import { queryStreamEventCounts } from "@/lib/ga4/event-counts";
+import { queryDailyExportLink } from "@/lib/ga4/admin";
+import { readStreamExportLinkedDays } from "@/lib/ga4/export-link-history";
 import {
   queryDailyActivity,
   queryCohortRetention,
@@ -94,11 +95,14 @@ export function collectionFailedEntirely(result: {
   return result.targetApps === 0 || result.errors.length === result.targetApps;
 }
 
-/** 내보내기를 켠 뒤의 일별 이벤트 수. 이벤트가 없으면 연결을 조회하지 않는다. */
-async function exportableEventCounts(dataset: string, start: string, end: string): Promise<Map<string, number>> {
-  const counts = await queryEventCounts(dataset, start, end);
-  if (![...counts.values()].some((count) => count > 0)) return counts;
-  return eventsAfterExportLink(counts, await queryExportLinkedDay(dataset));
+/** 내보내기 대상인 일별 이벤트 수. 이벤트가 없으면 연결을 조회하지 않는다. */
+async function exportableEventCounts(appId: string, dataset: string, start: string, end: string): Promise<Map<string, number>> {
+  const events = await queryStreamEventCounts(dataset, start, end);
+  if (!events.some(({ count }) => count > 0)) return new Map();
+  const link = await queryDailyExportLink(dataset);
+  const streamIds = events.filter(({ count }) => count > 0).map(({ streamId }) => streamId);
+  const streamLinkedDays = link && await readStreamExportLinkedDays(appId, link, streamIds);
+  return eventsAfterExportLink(events, link?.linkedDay ?? null, streamLinkedDays ?? undefined);
 }
 
 export async function collectMetrics(
@@ -211,7 +215,7 @@ export async function collectMetrics(
       const verify = exportDaysToVerify(end, observations.filter((row) => row.state === "not_landed").map((row) => row.day));
       if (verify.length) {
         // 조회하지 못하면 정상이라고 볼 근거가 없으므로 확인이 필요한 상태로 알린다.
-        const missing = await exportableEventCounts(target.ga4.dataset, verify[0], verify.at(-1)!).then(
+        const missing = await exportableEventCounts(target.appId, target.ga4.dataset, verify[0], verify.at(-1)!).then(
           (counts) => missingExportDays(verify, counts).map((day) => day.slice(5)).join(", "),
           (error) => { console.error("[analytics-collect] GA4 이벤트 유무 확인 실패", target.slug, error); return "이벤트 유무 확인 실패"; },
         );
@@ -227,7 +231,7 @@ export async function collectMetrics(
       // 한 번이라도 내보내기가 도착했던 앱의 데이터셋이 사라졌으면 정상 대기가 아니다.
       const awaitingFirstExport = isMissingDataset(e)
         && await prisma.metricCollectionLedger.count({ where: { source: "ga4", appId: target.appId, landedAt: { not: null } } }) === 0
-        && await exportableEventCounts(target.ga4.dataset, days[0], end).then(
+        && await exportableEventCounts(target.appId, target.ga4.dataset, days[0], end).then(
           (counts) => datasetAbsenceExpected(end, counts),
           (error) => { console.error("[analytics-collect] GA4 이벤트 유무 확인 실패", target.slug, error); return false; },
         );
