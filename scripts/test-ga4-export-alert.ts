@@ -5,24 +5,32 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { build } from "esbuild";
 import { prisma } from "@/lib/prisma";
+import { recordProviderObservation } from "@/lib/control-plane/service";
 
 // 실제 수집·원장·장애 저장을 격리 MySQL에서 실행한다. BigQuery와 GA4 Data API만 대신한다.
 const JOB = "backoffice-analytics-collect";
 const now = new Date("2026-12-16T01:00:00Z"); // 기준일 2026-12-15, 창 12-06~12-15
 const days = Array.from({ length: 10 }, (_, index) => `2026-12-${String(6 + index).padStart(2, "0")}`);
-type Fixture = { landed: string[] | "missing-dataset" | "denied"; events: Record<string, number> | "unavailable"; linkedDay?: string | null };
+const linkName = "properties/123456/bigQueryLinks/test-link";
+type Fixture = {
+  landed: string[] | "missing-dataset" | "denied";
+  events: Record<string, number> | "unavailable";
+  linkedDay?: string | null;
+  streamEvents?: { day: string; streamId: string; count: number }[];
+  linkName?: string;
+};
 
 async function main() {
   const url = new URL(process.env.DATABASE_URL ?? "");
   assert.ok(["127.0.0.1", "localhost"].includes(url.hostname) && /qa|test/i.test(url.pathname), "localhost의 격리 QA DB가 필요합니다.");
   const directory = await mkdtemp(join(tmpdir(), "ga4-export-alert-"));
   const suffix = Date.now();
-  const app = await prisma.app.create({ data: { slug: `qa-export-${suffix}`, displayName: "내보내기 검수", repoFullName: `qa/export-${suffix}`, type: "APP", engine: "RN", marketTargets: ["web"], firebaseProject: "qa-fixture", ga4Dataset: "analytics_123456" } });
+  const app = await prisma.app.create({ data: { slug: `qa-export-${suffix}`, repoId: BigInt(suffix), displayName: "내보내기 검수", repoFullName: `qa/export-${suffix}`, type: "APP", engine: "RN", marketTargets: ["web"], firebaseProject: "qa-fixture", ga4Dataset: "analytics_123456" } });
   try {
     const file = join(directory, "collect.cjs");
     await build({ bundle: true, platform: "node", format: "cjs", outfile: file, external: ["@prisma/client"], alias: { "@": resolve("src") },
       stdin: { resolveDir: process.cwd(), loader: "ts", contents: `import { collectMetrics } from "@/lib/core/analytics-collect"; import { prisma } from "@/lib/prisma";
-        collectMetrics(new Date(${JSON.stringify(now.toISOString())}), { appId: process.env.QA_APP_ID, windowDays: 10, runId: process.env.QA_RUN_ID })
+        collectMetrics(new Date(process.env.QA_NOW), { appId: process.env.QA_APP_ID, windowDays: 10, runId: process.env.QA_RUN_ID })
           .then((result) => console.log(JSON.stringify(result)), (error) => { console.error(error); process.exitCode = 1; }).finally(() => prisma.$disconnect());` },
       plugins: [{ name: "provider-boundary", setup(builder) {
         builder.onResolve({ filter: /\/ga4\/(bigquery|event-counts|admin)$/ }, ({ path }) => ({ path, namespace: "qa" }));
@@ -34,19 +42,22 @@ async function main() {
           }
           export async function queryDailyActivity() { return []; } export async function queryCohortRetention() { return []; } export async function queryDailyBreakdowns() { return []; }` }));
         builder.onLoad({ filter: /event-counts$/, namespace: "qa" }, () => ({ loader: "js", contents: `const fixture = JSON.parse(process.env.QA_FIXTURE);
-          export async function queryEventCounts() {
+          export async function queryStreamEventCounts() {
             console.error("QA_EVENT_COUNTS_CALLED");
             if (fixture.events === "unavailable") throw new Error("fixture unavailable");
-            return new Map(Object.entries(fixture.events));
+            return fixture.streamEvents ?? Object.entries(fixture.events).map(([day, count]) => ({ day, count, streamId: "1001" }));
           }` }));
         builder.onLoad({ filter: /admin$/, namespace: "qa" }, () => ({ loader: "js", contents: `const fixture = JSON.parse(process.env.QA_FIXTURE);
-          export async function queryExportLinkedDay() { return fixture.linkedDay === undefined ? "2026-11-01" : fixture.linkedDay; }` }));
+          export async function queryDailyExportLink() {
+            const linkedDay = fixture.linkedDay === undefined ? "2026-11-01" : fixture.linkedDay;
+            return linkedDay && { name: fixture.linkName ?? ${JSON.stringify(linkName)}, linkedDay, streamIds: ["1001", "16537883351"] };
+          }` }));
       } }] });
 
     let sequence = 0;
-    const collect = async (fixture: Fixture) => {
+    const collect = async (fixture: Fixture, runAt = now) => {
       const runId = `qa-${suffix}-${++sequence}`;
-      const child = spawnSync(process.execPath, [file], { encoding: "utf8", env: { ...process.env, NODE_PATH: resolve("node_modules"), QA_APP_ID: app.id, QA_RUN_ID: runId, QA_FIXTURE: JSON.stringify(fixture), FEATURE_GA4_ANALYTICS: "true", GA4_SA_KEY_JSON: "fixture-provider-boundary" } });
+      const child = spawnSync(process.execPath, [file], { encoding: "utf8", env: { ...process.env, NODE_PATH: resolve("node_modules"), QA_APP_ID: app.id, QA_NOW: runAt.toISOString(), QA_RUN_ID: runId, QA_FIXTURE: JSON.stringify(fixture), FEATURE_GA4_ANALYTICS: "true", GA4_SA_KEY_JSON: "fixture-provider-boundary" } });
       assert.equal(child.status, 0, child.stderr);
       const incident = await prisma.operationalIncident.findFirst({ where: { source: "collection", kind: JOB }, orderBy: { firstDetectedAt: "desc" } });
       const states = (await prisma.metricCollectionLedger.findMany({ where: { appId: app.id, source: "ga4" }, orderBy: { day: "asc" } })).map((row) => row.state);
@@ -95,6 +106,51 @@ async function main() {
       assert.match(failed.evidence, /수집 실패/u);
       assert.deepEqual(failed.states.filter((state) => state === "empty"), before.filter((state) => state === "empty"), "실패가 이미 확인한 날을 덮지 않습니다.");
     }
+    const bakehandNow = new Date("2026-12-21T01:00:00Z");
+    const bakehandLanded = ["11", "12", "15", "17", "18", "19", "20"].map((day) => `2026-12-${day}`);
+    const bakehandFixture = {
+      landed: bakehandLanded,
+      events: {},
+      streamEvents: [
+        { day: "2026-12-13", streamId: "16537883351", count: 40 },
+        { day: "2026-12-14", streamId: "16537883351", count: 6 },
+        { day: "2026-12-16", streamId: "16537883351", count: 1 },
+      ],
+    };
+    const withoutHistory = await collect(bakehandFixture, bakehandNow);
+    assert.equal(withoutHistory.status, "OPEN");
+    assert.deepEqual(withoutHistory.result.missingExports.map((row) => row.detail), ["12-13, 12-14, 12-16"]);
+
+    await recordProviderObservation({
+      repoId: app.repoId!,
+      provider: "google-analytics",
+      resourceType: "ga4-bigquery-link",
+      resourceId: linkName,
+      observedAt: new Date(),
+      observedBy: "qa-fixture",
+      idempotencyKey: `ga4-link-history-${suffix}`,
+      payload: {
+        schemaVersion: 1,
+        streams: [{ streamId: "16537883351", firstLinkedAt: "2026-12-16T03:12:28.615Z", changeEventId: "qa-change-1" }],
+      },
+    });
+    const beforeStreamLink = await collect(bakehandFixture, bakehandNow);
+    assert.deepEqual(beforeStreamLink.result.missingExports, [], "AC1: 기존 속성에 나중에 추가된 스트림의 연결 전·당일을 제외합니다.");
+    assert.equal(beforeStreamLink.status, "RECOVERED", "AC4: 동일한 누락 경고를 반복하지 않습니다.");
+    assert.equal(beforeStreamLink.result.notLanded, 3);
+    const reopened = await collect({
+      ...bakehandFixture,
+      landed: bakehandLanded.filter((day) => day !== "2026-12-17"),
+      streamEvents: [
+        ...bakehandFixture.streamEvents,
+        { day: "2026-12-14", streamId: "1001", count: 1 },
+        { day: "2026-12-17", streamId: "16537883351", count: 4 },
+      ],
+    }, bakehandNow);
+    assert.deepEqual(reopened.result.missingExports.map((row) => row.detail), ["12-14, 12-17"], "AC2: 이미 연결된 스트림과 연결 뒤의 누락을 알립니다.");
+    assert.equal(reopened.status, "OPEN");
+    const differentLink = await collect({ ...bakehandFixture, linkName: "properties/123456/bigQueryLinks/other-link" }, bakehandNow);
+    assert.deepEqual(differentLink.result.missingExports.map((row) => row.detail), ["12-13, 12-14, 12-16"], "AC3: 다른 연결의 날짜로 경고를 제외하지 않습니다.");
     console.log(JSON.stringify({ ok: true, cases: sequence, fixtureOnly: true }));
   } finally {
     await rm(directory, { recursive: true, force: true });

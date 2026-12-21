@@ -62,13 +62,32 @@ export async function readGa4PropertyStreams(propertyId: string, request: Ga4Adm
   };
 }
 
-const linkSchema = z.object({ bigqueryLinks: z.array(z.object({ createTime: z.string().datetime({ offset: true }), dailyExportEnabled: z.boolean().default(false) })).default([]) });
+const linkSchema = z.object({
+  bigqueryLinks: z.array(z.object({
+    name: z.string().min(1),
+    createTime: z.string().datetime({ offset: true }),
+    dailyExportEnabled: z.boolean().default(false),
+    exportStreams: z.array(z.string()).default([]),
+  })).default([]),
+});
 
-/** 일별 BigQuery 내보내기를 켠 달력일. 연결이 없거나 일별 내보내기가 꺼져 있으면 null이다. */
-export async function queryExportLinkedDay(dataset: string, request: Ga4AdminRequest = adminRequest): Promise<string | null> {
+export interface DailyExportLink {
+  name: string;
+  linkedDay: string;
+  streamIds: string[];
+}
+
+export async function queryDailyExportLink(dataset: string, request: Ga4AdminRequest = adminRequest): Promise<DailyExportLink | null> {
   const propertyId = propertyIdFromDataset(dataset);
   if (!propertyId) throw new Error("GA4 데이터셋 이름에서 속성 ID를 찾을 수 없습니다.");
-  const days = (await pages(`/v1alpha/properties/${propertyId}/bigQueryLinks`, linkSchema, request))
-    .flatMap((page) => page.bigqueryLinks).filter((link) => link.dailyExportEnabled).map((link) => metricDayOf(new Date(link.createTime)));
-  return days.sort()[0] ?? null;
+  const links = (await pages(`/v1alpha/properties/${propertyId}/bigQueryLinks`, linkSchema, request))
+    .flatMap((page) => page.bigqueryLinks).filter((link) => link.dailyExportEnabled);
+  const link = links.sort((a, b) => Date.parse(a.createTime) - Date.parse(b.createTime))[0];
+  if (!link) return null;
+  const streamPrefix = `properties/${propertyId}/dataStreams/`;
+  return {
+    name: link.name,
+    linkedDay: metricDayOf(new Date(link.createTime)),
+    streamIds: link.exportStreams.filter((name) => name.startsWith(streamPrefix)).map((name) => name.slice(streamPrefix.length)),
+  };
 }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { datasetAbsenceExpected, eventsAfterExportLink, exportDaysToVerify, isMissingDataset, missingExportDays } from "@/lib/analytics/ga4-landing";
-import { parseEventCounts } from "@/lib/ga4/event-counts";
+import { parseEventCounts, parseStreamEventCounts } from "@/lib/ga4/event-counts";
 
 const end = "2026-12-15";
 
@@ -17,10 +17,22 @@ test("이벤트가 없던 날의 테이블 부재는 누락이 아니다", () =>
   assert.deepEqual(missingExportDays(days, new Map()), []);
 });
 
-test("내보내기를 켠 날까지의 이벤트는 누락으로 보지 않고, 연결이 없으면 거르지 않는다", () => {
-  const events = new Map([["2026-12-07", 25], ["2026-12-11", 2], ["2026-12-12", 4]]);
-  assert.deepEqual([...eventsAfterExportLink(events, "2026-12-11")], [["2026-12-12", 4]]);
-  assert.deepEqual(eventsAfterExportLink(events, null), events);
+test("스트림별 연결일까지 제외하고 같은 날짜의 다른 스트림 이벤트는 합산한다", () => {
+  const events = [
+    { day: "2026-12-07", streamId: "1001", count: 25 },
+    { day: "2026-12-13", streamId: "16537883351", count: 40 },
+    { day: "2026-12-14", streamId: "16537883351", count: 6 },
+    { day: "2026-12-14", streamId: "1001", count: 2 },
+    { day: "2026-12-16", streamId: "16537883351", count: 3 },
+    { day: "2026-12-17", streamId: "16537883351", count: 4 },
+    { day: "2026-12-17", streamId: "1001", count: 1 },
+  ];
+  assert.deepEqual([...eventsAfterExportLink(events, "2026-12-07", new Map([["16537883351", "2026-12-16"]]))], [
+    ["2026-12-14", 2], ["2026-12-17", 5],
+  ]);
+  assert.deepEqual([...eventsAfterExportLink(events, null)], [
+    ["2026-12-07", 25], ["2026-12-13", 40], ["2026-12-14", 8], ["2026-12-16", 3], ["2026-12-17", 5],
+  ]);
 });
 
 test("데이터셋 부재는 이벤트가 없거나 최근 3일 안에만 있을 때 정상이다", () => {
@@ -44,4 +56,17 @@ test("일별 이벤트 응답은 달력일로 바꾸고 알 수 없는 형식은
   assert.equal(parseEventCounts({}).size, 0);
   assert.throws(() => parseEventCounts({ rows: [row("(other)", "3")] }));
   assert.throws(() => parseEventCounts({ rows: [row("20261116", "알 수 없음")] }));
+});
+
+
+test("정상 스트림 집계는 같은 날짜의 여러 행을 유지하고 잘린 응답을 거절한다", () => {
+  const rows = ["21", "42"].map((value) => ({
+    dimensionValues: [{ value: "20261213" }, { value }], metricValues: [{ value: "2" }],
+  }));
+  assert.deepEqual(parseStreamEventCounts({ rows, rowCount: 2 }), [
+    { day: "2026-12-13", streamId: "21", count: 2 },
+    { day: "2026-12-13", streamId: "42", count: 2 },
+  ]);
+  assert.throws(() => parseStreamEventCounts({ rows, rowCount: 3 }));
+  assert.throws(() => parseStreamEventCounts({ rows: [{ ...rows[0], dimensionValues: [{ value: "20261213" }] }] }));
 });
