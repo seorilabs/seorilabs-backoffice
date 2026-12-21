@@ -8,18 +8,40 @@ import { computeRepoSeed, type Octo, type RepoLite } from "./compute";
 // 목적: "config 만 있고 배포 워크플로우가 없으면 marketTargets 에 play/appstore/ait 가 들어가지 않는다"는
 //       계약이 seedRepo 경로에서 회귀하지 않도록(= config 존재 기반으로 되돌아가지 않도록) CI 로 가드한다.
 
-// getContent 를 흉내내는 최소 octokit. present 에 있는 경로만 파일로 resolve 하고, 없으면 404(throw).
-// pathExists 는 throw 여부로 존재를 판정하고, getText/getJson 은 base64 content 를 디코드한다.
-function fakeOctokit(present: Record<string, string>): Octo {
+const SOURCE_SHA = "a".repeat(40);
+const TREE_SHA = "b".repeat(40);
+
+function fakeOctokit(present: Record<string, string>, options: {
+  requests?: string[];
+  truncated?: boolean;
+  omitted?: string[];
+  directories?: string[];
+  commitStatus?: number;
+  contentError?: { path: string; status: number };
+} = {}): Octo {
+  const requestError = (status: number) => Object.assign(new Error(`HTTP ${status}`), { status });
   return {
     rest: {
+      git: {
+        async getTree({ tree_sha }: { tree_sha: string }) {
+          options.requests?.push(`tree:${tree_sha}`);
+          return { data: { sha: TREE_SHA, truncated: options.truncated ?? false, tree: [
+            ...Object.keys(present).filter((path) => !options.omitted?.includes(path)).map((path) => ({ path, type: "blob" })),
+            ...(options.directories ?? []).map((path) => ({ path, type: "tree" })),
+          ] } };
+        },
+      },
       repos: {
-        async getContent({ path }: { path: string }) {
-          if (!(path in present)) {
-            const err = new Error(`Not Found: ${path}`) as Error & { status: number };
-            err.status = 404;
-            throw err;
-          }
+        async getCommit({ ref }: { ref: string }) {
+          options.requests?.push(`commit:${ref}`);
+          if (options.commitStatus) throw requestError(options.commitStatus);
+          return { data: { sha: SOURCE_SHA, commit: { tree: { sha: TREE_SHA } } } };
+        },
+        async getContent({ path, ref }: { path: string; ref: string }) {
+          options.requests?.push(`content:${ref}:${path}`);
+          if (path === options.contentError?.path) throw requestError(options.contentError.status);
+          if (options.directories?.includes(path)) return { data: [] };
+          if (!(path in present)) throw requestError(404);
           return {
             data: {
               type: "file" as const,
@@ -66,6 +88,55 @@ const WF_PLAY = ".github/workflows/deploy-google-play.yml";
 const WF_APPSTORE = ".github/workflows/deploy-app-store.yml";
 const WF_AIT = ".github/workflows/deploy-apps-in-toss.yml";
 const OPS_MANIFEST = ".seorilabs/backoffice.json";
+
+test("기본 브랜치 커밋을 고정하고 트리에 있는 설정 본문만 요청한다", async () => {
+  const requests: string[] = [];
+  const seed = await computeRepoSeed(fakeOctokit({
+    "game/project.godot": '[application]\nconfig/name="테스트 게임"',
+    "app-store/app-store.config.json": APPSTORE_CFG,
+    [WF_PLAY]: "name: play",
+  }, { requests, directories: ["web", "xcode-cloud/ci_scripts"] }), ORG, {
+    ...REPO, defaultBranch: "release/current",
+  });
+  assert.equal(seed?.displayName, "테스트 게임");
+  assert.deepEqual(seed?.marketTargets, ["play", "appstore", "web"]);
+  assert.deepEqual(requests, [
+    "commit:release/current",
+    `tree:${TREE_SHA}`,
+    `content:${SOURCE_SHA}:game/project.godot`,
+    `content:${SOURCE_SHA}:app-store/app-store.config.json`,
+  ]);
+});
+
+test("잘린 트리에서는 목록에 누락된 경로도 같은 커밋의 Contents API로 확인한다", async () => {
+  const requests: string[] = [];
+  const seed = await computeRepoSeed(fakeOctokit({
+    "app/package.json": "{}",
+    [WF_AIT]: "name: ait",
+  }, { truncated: true, omitted: ["app/package.json", WF_AIT], requests }), ORG, REPO);
+  assert.deepEqual(seed?.marketTargets, ["ait"]);
+  assert.ok(requests.includes(`tree:${TREE_SHA}`));
+  assert.ok(requests.includes(`content:${SOURCE_SHA}:app/package.json`));
+  assert.ok(requests.filter((request) => request.startsWith("content:"))
+    .every((request) => request.startsWith(`content:${SOURCE_SHA}:`)));
+});
+
+test("빈 저장소만 생략하고 접근 오류 및 트리에 있는 파일의 읽기 오류는 전파한다", async () => {
+  assert.equal(await computeRepoSeed(fakeOctokit({}, {commitStatus: 409}), ORG, REPO), null);
+  await assert.rejects(computeRepoSeed(fakeOctokit({}, {commitStatus: 403}), ORG, REPO), { status: 403 });
+  for (const status of [404, 503]) {
+    await assert.rejects(computeRepoSeed(fakeOctokit({
+      "project.godot": "[application]",
+      "play-store/google-play.config.json": PLAY_CFG,
+    }, {contentError: {path: "play-store/google-play.config.json", status}}), ORG, REPO), { status });
+  }
+  await assert.rejects(computeRepoSeed(fakeOctokit({}, {
+    truncated: true, contentError: {path: "project.godot", status: 429},
+  }), ORG, REPO), { status: 429 });
+  await assert.rejects(computeRepoSeed(fakeOctokit({ "project.godot": "[application]" }, {
+    truncated: true, contentError: {path: "project.godot", status: 404},
+  }), ORG, REPO), { status: 404 });
+});
 
 // Godot 게임 실제 사례: project.godot + play/app-store config 는 있지만
 // 표준 배포 워크플로우는 없고 deploy-godot-pages.yml 만 있다(=/deploy 404 근본 원인 시나리오).
