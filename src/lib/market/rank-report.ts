@@ -2,6 +2,7 @@ import { marketLabel } from "./keyword-cycle";
 import { createHash } from "node:crypto";
 import { contractCanonicalJson, type JsonValue } from "@/lib/control-plane/json";
 import type { KeywordRow } from "./keyword-monitoring";
+import { bold, plainName } from "@/lib/report/digest-format";
 export interface RankReportPoint {
   day: string;
   rank: number | null;
@@ -55,16 +56,60 @@ export function rankConclusion(item: RankReportItem) {
   return `${item.appName.replace(/[@<>`]/g, "")} · ${item.country.toUpperCase()} “${item.term.replace(/[@<>`]/g, "")}” 검색에서 ${change}.`;
 }
 
-export function rankReportText(report: RankReport, url: string) {
- const top=report.items.filter(r=>r.score>0 && !(r.rank===null && r.previousRank===null)).slice(0,2);
- const observed=report.rows.filter(row=>row.state === "수집됨");
- const conclusion=top[0] ? rankConclusion(top[0]) : !observed.length ? "이번 회차의 검색 위치를 확인하지 못했습니다." : observed.every(row=>row.rank===null) ? "확인한 검색 결과에서 모든 대상이 목록 밖입니다." : "이번 회차에 새로운 주요 순위 변화가 없습니다.";
- const lines=top.map(r=>`- ${r.appName.replace(/[@<>`]/g,"")} · ${marketLabel(r.market)} · ${r.country.toUpperCase()} “${r.term.replace(/[@<>`]/g,"")}”: ${r.previousDay?rankValue(r.previousRank):"첫 관측"} → ${rankValue(r.rank)}`);
- if(lines.length<2){
-  const category=report.categories?.find(c=>c.rank!==c.previousRank);
-  if(category)lines.push(`- 카테고리 · ${category.appName} · ${category.country.toUpperCase()} ${category.categoryName}: ${rankValue(category.previousRank)} → ${rankValue(category.rank)}`);
- }
- return [`**${conclusion}**`,...lines.slice(0,2),`[상세 순위·추세·원본](${url})`].join("\n");
+/** 순위 변화의 종류. 미수집·첫 관측·목록 밖은 상승·하락과 섞지 않는다. */
+export type RankMove = "up" | "down" | "entered" | "exited" | "same" | "outside" | "first" | "missing";
+const MOVES: Record<RankMove, { emoji: string; label: string }> = {
+  up: { emoji: "📈", label: "상승" }, down: { emoji: "📉", label: "하락" },
+  entered: { emoji: "🆕", label: "진입" }, exited: { emoji: "🚫", label: "이탈" },
+  same: { emoji: "➖", label: "유지" }, outside: { emoji: "⚪", label: "목록 밖" },
+  first: { emoji: "👀", label: "첫 관측" }, missing: { emoji: "⚠️", label: "미수집" },
+};
+export function rankMove(row: { state: string; rank: number | null; previousRank: number | null; previousDay?: string | null }): RankMove {
+  if (row.state !== "수집됨") return "missing";
+  if (row.previousDay === null) return "first";
+  if (row.previousRank === null) return row.rank === null ? "outside" : "entered";
+  if (row.rank === null) return "exited";
+  return row.rank < row.previousRank ? "up" : row.rank > row.previousRank ? "down" : "same";
+}
+const shortRank = (rank: number | null) => rank === null ? "목록 밖" : `${rank}위`;
+function moveFigure(move: RankMove, rank: number | null, previousRank: number | null) {
+  if (move === "first") return bold(`첫 관측 ${shortRank(rank)}`);
+  const range = bold(`${shortRank(previousRank)} → ${shortRank(rank)}`);
+  if (move === "up") return `${range} ▲${previousRank! - rank!}`;
+  if (move === "down") return `${range} ▼${rank! - previousRank!}`;
+  return range;
+}
+/** 보고 선정 사유 중 숫자로 드러나지 않는 것만 짧게 붙인다. */
+function moveTag(reason: string) {
+  const crossed = reason.match(/^상위 (\d+)개 (진입|이탈)$/);
+  if (crossed) return ` · 상위 ${crossed[1]} ${crossed[2]}`;
+  return reason === "최근 7일 연속 순위 변화" ? " · 7일 연속 변화" : "";
+}
+
+/** 첫 줄은 전체 관측의 방향별 건수, 아래는 주요 변화 최대 2건. 상세는 버튼의 보고서로 연다. */
+export function rankReportText(report: RankReport) {
+  const top = report.items.filter(r => r.score > 0 && !(r.rank === null && r.previousRank === null)).slice(0, 2);
+  const observed = report.rows.filter(row => row.state === "수집됨");
+  const counts = new Map<RankMove, number>();
+  for (const move of report.rows.map(rankMove)) counts.set(move, (counts.get(move) ?? 0) + 1);
+  const missing = counts.get("missing") ? ` · ${MOVES.missing.emoji} 미수집 ${bold(String(counts.get("missing")))}` : "";
+  const headline = !observed.length
+    ? `${MOVES.missing.emoji} 이번 회차 순위 미수집${report.rows.length ? ` · ${report.rows.length}개 대상` : ""}`
+    : observed.every(row => row.rank === null)
+      ? `${MOVES.outside.emoji} 모든 대상이 목록 밖 · ${observed.length}개${missing}`
+      : (Object.keys(MOVES) as RankMove[]).filter(move => counts.get(move)).map(move => `${MOVES[move].emoji} ${MOVES[move].label} ${bold(String(counts.get(move)))}`).join(" · ");
+  const lines = top.map(r => {
+    const move = rankMove(r);
+    return `- ${MOVES[move].emoji} ${moveFigure(move, r.rank, r.previousRank)} · ${plainName(r.appName)} · ${marketLabel(r.market)} ${r.country.toUpperCase()} “${plainName(r.term)}”${moveTag(r.reason)}`;
+  });
+  if (lines.length < 2) {
+    const category = report.categories?.find(c => c.rank !== c.previousRank);
+    if (category) {
+      const move = rankMove({ state: "수집됨", rank: category.rank, previousRank: category.previousRank });
+      lines.push(`- ${MOVES[move].emoji} ${moveFigure(move, category.rank, category.previousRank)} · 카테고리 · ${plainName(category.appName)} · ${marketLabel(category.market)} ${category.country.toUpperCase()} ${plainName(category.categoryName)}`);
+    }
+  }
+  return [headline, ...lines.slice(0, 2)].join("\n");
 }
 const esc = (s: string) =>
   s.replace(
