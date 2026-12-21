@@ -14,6 +14,7 @@ const TREE_SHA = "b".repeat(40);
 function fakeOctokit(present: Record<string, string>, options: {
   requests?: string[];
   truncated?: boolean;
+  omitted?: string[];
   directories?: string[];
   commitStatus?: number;
   contentError?: { path: string; status: number };
@@ -25,7 +26,7 @@ function fakeOctokit(present: Record<string, string>, options: {
         async getTree({ tree_sha }: { tree_sha: string }) {
           options.requests?.push(`tree:${tree_sha}`);
           return { data: { sha: TREE_SHA, truncated: options.truncated ?? false, tree: [
-            ...Object.keys(present).map((path) => ({ path, type: "blob" })),
+            ...Object.keys(present).filter((path) => !options.omitted?.includes(path)).map((path) => ({ path, type: "blob" })),
             ...(options.directories ?? []).map((path) => ({ path, type: "tree" })),
           ] } };
         },
@@ -112,7 +113,7 @@ test("잘린 트리에서는 목록에 누락된 경로도 같은 커밋의 Cont
   const seed = await computeRepoSeed(fakeOctokit({
     "app/package.json": "{}",
     [WF_AIT]: "name: ait",
-  }, { truncated: true, requests }), ORG, REPO);
+  }, { truncated: true, omitted: ["app/package.json", WF_AIT], requests }), ORG, REPO);
   assert.deepEqual(seed?.marketTargets, ["ait"]);
   assert.ok(requests.includes(`tree:${TREE_SHA}`));
   assert.ok(requests.includes(`content:${SOURCE_SHA}:app/package.json`));
@@ -132,6 +133,9 @@ test("빈 저장소만 생략하고 접근 오류 및 트리에 있는 파일의
   await assert.rejects(computeRepoSeed(fakeOctokit({}, {
     truncated: true, contentError: {path: "project.godot", status: 429},
   }), ORG, REPO), { status: 429 });
+  await assert.rejects(computeRepoSeed(fakeOctokit({ "project.godot": "[application]" }, {
+    truncated: true, contentError: {path: "project.godot", status: 404},
+  }), ORG, REPO), { status: 404 });
 });
 
 // Godot 게임 실제 사례: project.godot + play/app-store config 는 있지만

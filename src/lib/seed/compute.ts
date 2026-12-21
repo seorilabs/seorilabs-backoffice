@@ -135,19 +135,20 @@ export async function computeRepoSeed(
   });
   if (tree.sha !== treeSha) throw new Error("REPOSITORY_TREE_MISMATCH");
 
-  // 잘린 목록으로 파일 부재를 판단할 수 없으므로 같은 커밋에 경로를 직접 확인한다.
-  const paths = tree.truncated ? null : new Map(tree.tree.map((entry) => [entry.path, entry.type]));
+  // 잘린 목록에서 확인되지 않은 경로만 같은 커밋에 직접 조회한다.
+  const paths = new Map(tree.tree.map((entry) => [entry.path, entry.type]));
   async function getContent(path: string) {
     try {
       return (await octokit.rest.repos.getContent({ ...identity, path, ref })).data;
     } catch (error) {
-      if (paths === null && githubStatus(error) === 404) return null;
+      if (tree.truncated && !paths.has(path) && githubStatus(error) === 404) return null;
       throw error;
     }
   }
 
   async function getText(path: string): Promise<string | null> {
-    if (paths && paths.get(path) !== "blob") return null;
+    const type = paths.get(path);
+    if (type !== "blob" && (paths.has(path) || !tree.truncated)) return null;
     const data = await getContent(path);
     if (!data || Array.isArray(data) || data.type !== "file" || !("content" in data) || !data.content) return null;
     return Buffer.from(data.content, "base64").toString("utf8");
@@ -164,7 +165,7 @@ export async function computeRepoSeed(
   }
 
   async function pathExists(path: string): Promise<boolean> {
-    return paths ? paths.has(path) : (await getContent(path)) !== null;
+    return paths.has(path) || (tree.truncated && (await getContent(path)) !== null);
   }
 
   const godotProject =
