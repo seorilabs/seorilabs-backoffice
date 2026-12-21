@@ -3,6 +3,8 @@ import { createHash } from "node:crypto";
 import { METRIC_SPECS } from "@/lib/core/metric-highlights";
 import type { OrgReportDocument } from "@/lib/core/org-report-schema";
 import { sourceStateLabel } from "@/lib/insights/collection";
+import { shiftMetricDay } from "@/lib/analytics/metric-day";
+import { TREND, bold, changeMark, count, figure, plainName, shortDay, won } from "./digest-format";
 
 function canonicalFact(_key: string, value: unknown): unknown {
   if (value && typeof value === "object" && !Array.isArray(value)) {
@@ -110,35 +112,144 @@ export function reportCorrectionDiff(before: OrgReportDocument, after: OrgReport
   return changes;
 }
 
-export function renderDailyEdition(doc: OrgReportDocument, version: number, url: string | null): string {
- const ga4=doc.summary.ga4,trend=doc.edition?.trend??[],before=trend.find(p=>p.date===new Date(Date.parse(doc.refDate+"T00:00:00Z")-86400000).toISOString().slice(0,10));
- const n=(v:number|null|undefined,unit:string)=>v==null ? "미수집" : `${v.toLocaleString("ko-KR")}${unit}`;
- const comparison=(v:number|null|undefined,unit:string)=>v==null ? "비교값 미수집" : `전일 ${n(v,unit)}`;
- const figures=ga4.apps ? [
-  `GA4 활성 사용자 ${n(ga4.dau,"명")} · ${comparison(ga4.dauPrev,"명")}`,
-  `GA4 신규 사용자 ${n(ga4.newUsers,"명")} · ${comparison(before?.ga4NewUsers,"명")}`,
-  `GA4 보상형 광고 완료 ${n(ga4.adCompletions,"회")} · ${comparison(before?.adCompletions,"회")}`,
- ] : ["GA4 기준일 지표 미수집"];
- if(doc.retention?.d1Pct!=null)figures.push(`GA4 D1 잔존율 ${n(doc.retention.d1Pct,"%")} · ${doc.retention.cohortDate} 신규 ${n(doc.retention.users,"명")} 코호트`);
- const consoleUsage=doc.apps.flatMap(app=>app.listings.filter(l=>l.avgSessionSec!=null).map(listing=>({app,listing})))[0];
- if(consoleUsage)figures.push(`앱인토스 ${consoleUsage.app.displayName} (${consoleUsage.listing.label??consoleUsage.listing.miniAppId}) 평균 이용 시간 ${n(consoleUsage.listing.avgSessionSec,"초")} · 기준 ${consoleUsage.listing.date}`);
- const usage=doc.edition?.providerMetrics.find(series=>series.metric === "session_seconds");
- if(usage && !consoleUsage){const point=usage.points.find(p=>p.day===usage.assessmentDay)??usage.points.at(-1);if(point?.value!=null)figures.push(`${usage.source} ${usage.appName} 세션 시간 ${n(point.value,"초")} · ${point.day} ${usage.timeZone}`);}
- for(const app of doc.apps)for(const listing of app.listings){if(listing.dau!==null)figures.push(`앱인토스 ${app.displayName} (${listing.label??listing.miniAppId}) 활성 사용자 ${n(listing.dau,"명")} · 기준 ${listing.date}`);}
 
- const insights=reportConclusions(doc).slice(0,3);
- return [`**일간 지표 보고 · ${doc.refDate} · v${version}${doc.published?.corrections ? " · 정정" : ""}**`,
-  ...figures.slice(0,6),...insights.map(line=>`- ${line}`),
-  ...(editionChanges(doc).length ? editionChanges(doc).slice(0,3).map(line=>`정정: ${line}`):[]),
-  ...(url?[`[전체 보고서·비교·근거](${url})`]:[])].join("\n");
-}
-function editionChanges(doc:OrgReportDocument){return (doc.edition?.changes??[]).filter(c=>!/수집|비용|잔액|거래|수익/.test(c.label)).map(c=>`${c.label}: ${c.before} → ${c.after}`);}
+// ── Slack 본문 ─────────────────────────────────────────────────────────────
+// 제목 한 줄 뒤에 섹션 제목과 목록만 둔다. 값은 굵게, 전일 대비는 이모지로 표기한다.
+// 문단끼리 바로 붙이지 않는다. 목록 뒤 문단은 빈 줄로 띄워 앞 항목에 이어 붙지 않게 한다.
 
-export function financialReportFacts(doc:OrgReportDocument){return {summary:doc.summary.console,refDate:doc.consoleMeta.refDate,costs:doc.costs?{month:doc.costs.month,figures:doc.costs.figures,summaryLines:doc.costs.summaryLines}:null,provider:financialProviderFacts(doc)};}
-export function renderFinancialEdition(doc:OrgReportDocument,url:string|null){
- const money=(v:number|null)=>v===null?"미수집":`${Math.round(v).toLocaleString("ko-KR")}원`;
- const c=doc.summary.console;
- return [`**일간 재무 보고 · ${doc.refDate}**`,`앱인토스 광고 추정 수익 ${money(c.listings && doc.consoleMeta.refDate ? c.iaaKrw : null)}`,`앱인토스 결제 거래액 ${money(c.listings && doc.consoleMeta.refDate ? c.iapTrxKrw : null)}`,`앱인토스 결제 정산액 ${money(c.listings && doc.consoleMeta.refDate ? c.iapSettlementKrw : null)}`,`금액 기준일 ${doc.consoleMeta.refDate??"미확인"}`,...financialProviderFacts(doc).map(series=>`${series.appName} · ${series.source} · ${METRIC_DICTIONARY[series.metric].label}${series.segment ? ` (${series.segment})` : ""}: ${series.point.value===null?"미수집":series.point.value.toLocaleString("ko-KR")} ${series.currency} · ${series.point.day} ${series.timeZone}`),...(doc.costs?.summaryLines??[]),"거래액·추정 수익·정산액은 서로 다른 금액입니다.",...(url?[`[금액·비용·잔액 근거](${url})`]:[])].join("\n");
+const LISTING_LIMIT = 6;
+const people = count("명"), times = count("회"), seconds = count("초");
+
+/** 전 앱이 수집된 날만 값이 있는 추이에서, 기준일 합계와 같은 집합일 때만 전일 값을 꺼낸다. */
+function trendPrevious(doc: OrgReportDocument, key: "ga4NewUsers" | "adCompletions", current: number): number | null {
+  const trend = doc.edition?.trend ?? [];
+  const today = trend.find((point) => point.date === doc.refDate);
+  if (today?.[key] !== current) return null;
+  return trend.find((point) => point.date === shiftMetricDay(doc.refDate, -1))?.[key] ?? null;
 }
 
-function financialProviderFacts(doc:OrgReportDocument){return (doc.edition?.providerMetrics??[]).filter(s=>s.currency!==null && METRIC_DICTIONARY[s.metric].unit === "통화").flatMap(s=>{const point=s.points.find(p=>p.day===s.assessmentDay)??s.points.at(-1);return point ? [{appName:s.appName,source:s.source,metric:s.metric,segment:s.segment,timeZone:s.timeZone,currency:s.currency,point:{day:point.day,value:point.value}}]:[];});}
+function movementLines(doc: OrgReportDocument): string[] {
+  if (!doc.summary.ga4.apps && !doc.apps.some((app) => app.listings.some((l) => l.dau !== null))) return ["- ⚠️ 판단 자료 부족 · 기준일 지표 미수집"];
+  const rows = [...doc.movements]
+    .filter((row) => (row.verdict === "lowlight" || row.verdict === "highlight") && !["console_iaa", "console_iap"].includes(row.metricKey))
+    .sort((a, b) => b.score - a.score).slice(0, 3);
+  if (!rows.length) return [`- ${TREND.flat} 기준선을 넘는 변화 없음`];
+  return rows.map((row) => {
+    const spec = METRIC_SPECS.find((item) => item.key === row.metricKey);
+    const format = spec?.format ?? ((value: number) => value.toLocaleString("ko-KR"));
+    const change = row.change === null ? "" : ` ${row.change > 0 ? "+" : ""}${Math.round(row.change * 10) / 10}${spec?.pointScale ? "%p" : "%"}`;
+    return `- ${row.verdict === "highlight" ? TREND.up : TREND.down} ${plainName(row.label)} ${spec?.ko ?? row.metricKey} ${bold(format(row.latest))}${change}${row.baseline === null ? "" : ` · 평소 ${format(row.baseline)}`}`;
+  });
+}
+
+export function renderDailyEdition(doc: OrgReportDocument, version: number): string {
+  const ga4 = doc.summary.ga4;
+  const lines = [bold(`📊 일간 지표 보고 · ${doc.refDate} · v${version}${doc.published?.corrections ? " · 정정" : ""}`), ""];
+  lines.push(ga4.apps ? `${bold("GA4")} · ${ga4.apps}개 앱` : bold("GA4"));
+  if (ga4.apps) lines.push(
+    `- 활성 사용자 ${bold(people(ga4.dau))}${changeMark(ga4.dau, ga4.dauPrev, people)}`,
+    `- 신규 사용자 ${bold(people(ga4.newUsers))}${changeMark(ga4.newUsers, trendPrevious(doc, "ga4NewUsers", ga4.newUsers), people)}`,
+    `- 보상형 광고 완료 ${bold(times(ga4.adCompletions))}${changeMark(ga4.adCompletions, trendPrevious(doc, "adCompletions", ga4.adCompletions), times)}`,
+  );
+  else lines.push("- ⚠️ 기준일 지표 미수집");
+  if (doc.retention?.d1Pct != null) lines.push(`- D1 잔존율 ${bold(count("%")(doc.retention.d1Pct))} · ${shortDay(doc.retention.cohortDate, doc.refDate)} 신규 ${people(doc.retention.users)} 코호트`);
+
+  const listings = doc.apps
+    .flatMap((app) => app.listings.filter((l) => l.dau !== null || l.avgSessionSec != null).map((listing) => ({ app, listing })))
+    .sort((a, b) => (b.listing.dau ?? -1) - (a.listing.dau ?? -1));
+  if (listings.length) {
+    lines.push("", bold("앱인토스"));
+    for (const { app, listing } of listings.slice(0, LISTING_LIMIT)) {
+      const values = [
+        listing.dau !== null ? `활성 ${bold(people(listing.dau))}` : null,
+        listing.avgSessionSec != null ? `평균 이용 시간 ${bold(seconds(Math.round(listing.avgSessionSec)))}` : null,
+      ].filter(Boolean).join(" · ");
+      lines.push(`- ${plainName(app.displayName)}${listing.label ? ` (${plainName(listing.label)})` : ""} ${values}${listing.date === doc.refDate ? "" : ` · ${shortDay(listing.date, doc.refDate)} 기준`}`);
+    }
+    if (listings.length > LISTING_LIMIT) lines.push(`- 외 ${listings.length - LISTING_LIMIT}개 리스팅`);
+  }
+  const usage = doc.edition?.providerMetrics.find((series) => series.metric === "session_seconds");
+  const usagePoint = usage?.points.find((p) => p.day === usage.assessmentDay) ?? usage?.points.at(-1);
+  if (usage && usagePoint?.value != null && !listings.some(({ listing }) => listing.avgSessionSec != null)) {
+    lines.push("", bold("스토어"), `- ${plainName(usage.appName)} · ${sourceLabel(usage.source)} ${METRIC_DICTIONARY.session_seconds.label} ${bold(seconds(usagePoint.value))} · ${providerDay(usagePoint.day, usage.timeZone, doc.refDate)}`);
+  }
+
+  lines.push("", bold("주목할 변화"), ...movementLines(doc));
+  const changes = editionChanges(doc).slice(0, 3);
+  if (changes.length) lines.push("", bold("✏️ 정정"), ...changes.map((c) => `- ${c.label} ${bold(`${c.before} → ${c.after}`)}`));
+  return lines.join("\n");
+}
+function editionChanges(doc: OrgReportDocument) { return (doc.edition?.changes ?? []).filter((c) => !/수집|비용|잔액|거래|수익/.test(c.label)); }
+
+export function financialReportFacts(doc: OrgReportDocument) { return { summary: doc.summary.console, refDate: doc.consoleMeta.refDate, costs: doc.costs ? { month: doc.costs.month, figures: doc.costs.figures, summaryLines: doc.costs.summaryLines } : null, provider: financialProviderFacts(doc) }; }
+
+const SOURCE_LABELS: Record<string, string> = { "apple-analytics": "App Store", "play-reports": "Google Play", admob: "AdMob" };
+const sourceLabel = (source: string) => SOURCE_LABELS[source] ?? source;
+const ZONE_LABELS: Record<string, string> = { "Asia/Seoul": "", "America/Los_Angeles": "PT", UTC: "UTC", "Etc/UTC": "UTC" };
+/** 공급자 날짜는 보고 기준일·한국 시각과 다를 때만 밝힌다. */
+function providerDay(day: string, timeZone: string, refDate: string) {
+  const zone = ZONE_LABELS[timeZone] ?? timeZone;
+  return day === refDate && !zone ? "" : `${shortDay(day, refDate)}${zone ? ` ${zone}` : ""}`;
+}
+const usd = (value: number) => `$${value.toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
+function money(currency: string) {
+  if (currency === "KRW") return won;
+  if (currency === "USD") return usd;
+  return (value: number) => `${value.toLocaleString("en-US", { maximumFractionDigits: 2 })} ${currency}`;
+}
+const comparable = (point: { value: number | null; state: string; valueStatus: string } | undefined) =>
+  !!point && point.value !== null && point.valueStatus !== "provisional" && ["observed", "empty"].includes(point.state);
+
+/** 미설정은 숨기지 않고 한 줄로 모은다. 조회 실패는 경고로 따로 드러낸다. */
+function costLines(costs: NonNullable<OrgReportDocument["costs"]>): string[] {
+  const { figures } = costs, rows: string[] = [], unset: string[] = [], failed: string[] = [], unknown: string[] = [];
+  const absent = (name: string) => {
+    const line = costs.summaryLines.find((item) => item.startsWith(`- ${name}`)) ?? "";
+    (line.includes("미설정") ? unset : line.includes("조회 실패") ? failed : unknown).push(name);
+  };
+  if (figures.github) {
+    const { quotaMinutes, includedMinutes, netUsd } = figures.github;
+    const usage = includedMinutes > 0 ? `${bold(`${Math.round((quotaMinutes / includedMinutes) * 100)}%`)} · ${count("")(quotaMinutes)}/${count("분")(includedMinutes)}` : bold(count("분")(quotaMinutes));
+    rows.push(`- GitHub Actions ${usage} · 실청구 ${usd(netUsd)}`);
+  } else absent("GitHub");
+  if (figures.gcp) rows.push(`- GCP ${bold(money(figures.gcp.currency)(figures.gcp.total))}`); else absent("GCP");
+  if (figures.llm) rows.push(`- LLM ${bold(usd(figures.llm.totalUsd))}`); else absent("LLM");
+  if (figures.stability) rows.push(`- Stability 잔여 ${bold(`${count("")(Math.round(figures.stability.credits))} 크레딧`)}`); else absent("Stability");
+  if (unset.length) rows.push(`- 미설정 · ${unset.join(", ")}`);
+  if (failed.length) rows.push(`- ⚠️ 조회 실패 · ${failed.join(", ")}`);
+  if (unknown.length) rows.push(`- ⚠️ 미수집 · ${unknown.join(", ")}`);
+  const warnings = costs.warnings.length ? ["", `⚠️ 비용 경고 ${costs.warnings.length}건 · ${costs.warnings.map((w) => w.title).join(" · ")}`] : [];
+  return [`${bold("이번 달 비용")} · ${costs.month}`, ...rows, ...warnings];
+}
+
+export function renderFinancialEdition(doc: OrgReportDocument): string {
+  const c = doc.summary.console, consoleDay = doc.consoleMeta.refDate;
+  const ready = c.listings > 0 && consoleDay !== null;
+  const basis = consoleDay === null ? " · 기준일 미확인" : consoleDay === doc.refDate ? "" : ` · ${shortDay(consoleDay, doc.refDate)} 기준`;
+  const lines = [bold(`💰 일간 재무 보고 · ${doc.refDate}`), "",
+    `${bold("앱인토스")}${basis}`,
+    `- 광고 추정 수익 ${figure(ready ? c.iaaKrw : null, won)}${ready ? changeMark(c.iaaKrw, c.iaaPrevKrw, won) : ""}`,
+    `- 결제 거래액 ${figure(ready ? c.iapTrxKrw : null, won)}${ready && c.payingUsers ? ` · 결제자 ${people(c.payingUsers)}` : ""}`,
+    `- 결제 정산액 ${figure(ready ? c.iapSettlementKrw : null, won)}`,
+  ];
+  const provider = financialProviderFacts(doc);
+  if (provider.length) {
+    lines.push("", bold("스토어·광고 공급자"));
+    for (const series of provider) {
+      const format = money(series.currency), day = providerDay(series.point.day, series.timeZone, doc.refDate);
+      const value = series.point.value === null ? "미수집" : `${bold(format(series.point.value))}${series.point.valueStatus === "provisional" ? " 잠정" : ""}`;
+      lines.push(`- ${plainName(series.appName)} · ${sourceLabel(series.source)} ${METRIC_DICTIONARY[series.metric].label}${series.segment ? ` (${series.segment})` : ""} ${value}${changeMark(comparable(series.point) ? series.point.value : null, series.previous, format)}${day ? ` · ${day}` : ""}`);
+    }
+  }
+  if (doc.costs) lines.push("", ...costLines(doc.costs));
+  return lines.join("\n");
+}
+
+function financialProviderFacts(doc: OrgReportDocument) {
+  return (doc.edition?.providerMetrics ?? []).filter((s) => s.currency !== null && METRIC_DICTIONARY[s.metric].unit === "통화").flatMap((s) => {
+    const point = s.points.find((p) => p.day === s.assessmentDay) ?? s.points.at(-1);
+    if (!point) return [];
+    const before = s.points.find((p) => p.day === shiftMetricDay(point.day, -1));
+    return [{ appName: s.appName, source: s.source, metric: s.metric, segment: s.segment, timeZone: s.timeZone, currency: s.currency!, point: { day: point.day, value: point.value, state: point.state, valueStatus: point.valueStatus }, previous: comparable(before) ? before!.value : null }];
+  });
+}

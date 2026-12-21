@@ -144,7 +144,7 @@ export async function publishDailyReport(now = new Date(), refDate?: string) {
     const { version } = await saveOrgReport(doc, db);
     const url = orgReportUrl(doc.refDate, version);
     const eventId = await enqueueNotification({ dedupeKey: doc.published.dedupeKey, kind: "OPERATIONAL_EVENT", occurredAt: now,
-      payload: { text: renderDailyEdition(doc, version, url), refDate: doc.refDate, reportVersion: version,
+      payload: { text: renderDailyEdition(doc, version), refDate: doc.refDate, reportVersion: version,
         report: { category: "change", reason: "SCHEDULED_DAILY_REPORT" }, sender: SEORI_SENDER, editable: true,
         ...(preparation.attachment ? { attachment: preparation.attachment as Prisma.InputJsonObject } : {}),
         ...(url ? { components: [{ type: 1, components: [{ type: 2, style: 5, label: `전체 보고서 v${version}`, url }] }] } : {}),
@@ -202,7 +202,7 @@ export async function correctDailyReport(now = new Date(), refDate = shiftMetric
     const url = orgReportUrl(refDate, version);
     if (!doc.published.dedupeKey.endsWith(":metric-insights")) return {day:refDate,action:"corrected",version,requeued:0};
     const eventId = await enqueueNotification({ dedupeKey: doc.published.dedupeKey, kind: "OPERATIONAL_EVENT", occurredAt: now,
-      payload: { text: renderDailyEdition(doc, version, url), reportVersion: version, refDate,
+      payload: { text: renderDailyEdition(doc, version), reportVersion: version, refDate,
         report: { category: "change", reason: "DAILY_REPORT_CORRECTION" }, sender: SEORI_SENDER, editable: true,
         ...(attachment ? { attachment: attachment as unknown as Prisma.InputJsonObject } : {}),
         ...(url ? { components: [{ type: 1, components: [{ type: 2, style: 5, label: `정정 보고서 v${version}`, url }] }] } : {}),
@@ -217,7 +217,7 @@ async function enqueueFinancialEdition(doc:OrgReportDocument,url:string|null,now
  const dedupeKey=`finance-daily:${doc.refDate}`,fingerprint=JSON.stringify(financialReportFacts(doc));
  const prior=await db.notificationEvent.findUnique({where:{dedupeKey},select:{id:true,payload:true}});
  if((prior?.payload as {financialFingerprint?:string}|null)?.financialFingerprint===fingerprint)return;
- const eventId=await enqueueNotification({dedupeKey,kind:"OPERATIONAL_EVENT",occurredAt:now,payload:{text:renderFinancialEdition(doc,url),financialFingerprint:fingerprint,editable:true,sender:SEORI_SENDER,report:{category:"change",reason:"DAILY_FINANCIAL_REPORT"}},destinations:notificationDestinations(["app-ops"])},db);
+ const eventId=await enqueueNotification({dedupeKey,kind:"OPERATIONAL_EVENT",occurredAt:now,payload:{text:renderFinancialEdition(doc),financialFingerprint:fingerprint,editable:true,sender:SEORI_SENDER,report:{category:"change",reason:"DAILY_FINANCIAL_REPORT"},...(url?{components:[{type:1,components:[{type:2,style:5,label:"금액·비용 근거",url}]}]}:{})},destinations:notificationDestinations(["app-ops"])},db);
  if(prior)await requeueNotification(eventId,db);
 }
 

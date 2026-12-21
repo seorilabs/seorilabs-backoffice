@@ -145,13 +145,13 @@ export async function sendCycleKeywordRanks(now = new Date(), requestedDay?: str
       if(runId)await recordCollectionIssue({job:"backoffice-keyword-collection",runId,at:now,failed:incomplete.length>0,target:"스토어 검색 위치",items:incomplete.slice(0,12).map(r=>`${r.appName} ${r.market} ${r.country} ${r.term}: ${r.state}`),period:cycle.day,cause:"일부 검색 관측 실패 또는 미수집",action:"순위 수집 원장에서 실패한 대상의 응답·권한을 확인하세요."},tx);
     }
     const base = env.optional("AUTH_URL") || "https://backoffice.vzyx.xyz", url = `${base}/feedback/rank-reports/${rankReportKey(report)}`;
-    const text = rankReportText(report,url);
+    const text = rankReportText(report);
     const previousReport=(existing?.payload as {rankReport?:RankReport}|undefined)?.rankReport;
     if(existing && previousReport && sameRankReportContent(previousReport,report) && (existing.payload as {text?:string}).text === text){
       await retryDeadLetterNotification(existing.id,tx);
       return {batchId:cycle.id,eventId:existing.id,status:"same_cycle"};
     }
-    const payload = { text, editable: true, sender: "seori", refDate: cycle.day, report: { category: "change", reason: "SEARCH_VISIBILITY_OBSERVATION" }, rankReport: report, components: [{ type:1, components:[{type:2,style:5,label:"전체 보고서와 근거 열기",url}] }], embed: { title: "검색 위치 관측", color: 0x2563eb, footer: `${cycle.day} ${cycle.reportSlot.slice(0,2)}:${cycle.reportSlot.slice(2)} KST` } };
+    const payload = { text, editable: true, sender: "seori", refDate: cycle.day, report: { category: "change", reason: "SEARCH_VISIBILITY_OBSERVATION" }, rankReport: report, components: [{ type:1, components:[{type:2,style:5,label:"전체 보고서와 근거 열기",url}] }], embed: { title: "🔍 검색 위치 관측", color: 0x2563eb, footer: `${cycle.day} ${cycle.reportSlot.slice(0,2)}:${cycle.reportSlot.slice(2)} KST` } };
     await enqueueNotification({ dedupeKey:`keyword-report:${rankReportKey(report)}`,kind:"OPS_ALERT",payload: JSON.parse(JSON.stringify(payload)) as Prisma.InputJsonObject,occurredAt:now,destinations:[] },tx);
     const eventId = await enqueueNotification({ dedupeKey,kind:"OPS_ALERT",payload:JSON.parse(JSON.stringify(payload)) as Prisma.InputJsonObject,occurredAt:now,destinations:notificationDestinations(["metrics-daily"]) },tx);
     if(existing)await requeueNotification(eventId,tx);
