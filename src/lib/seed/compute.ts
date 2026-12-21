@@ -48,59 +48,8 @@ export interface RepoLite {
   description?: string | null;
 }
 
-// 모든 read 는 레포의 실제 기본 브랜치(ref)를 명시적으로 대상으로 한다.
-// getContent 는 ref 미지정 시 기본 브랜치로 resolve 되지만, 기본 브랜치가 main 이 아닌 레포도 있으므로
-// 호출측이 resolve 한 기본 브랜치를 일관되게 넘겨 config/워크플로우 존재가 동일 ref 에서 판정되도록 한다.
-// (workflow_dispatch 는 기본 브랜치에 워크플로우 파일이 있어야 dispatch 가능하므로 이 ref 판정이 계약과 일치.)
-async function getText(
-  octokit: Octo,
-  owner: string,
-  repo: string,
-  path: string,
-  ref: string,
-): Promise<string | null> {
-  try {
-    const res = await octokit.rest.repos.getContent({ owner, repo, path, ref });
-    const data = res.data;
-    if (Array.isArray(data)) return null;
-    if (data.type === "file" && "content" in data && data.content) {
-      return Buffer.from(data.content, "base64").toString("utf8");
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
-
-async function getJson<T = Record<string, unknown>>(
-  octokit: Octo,
-  owner: string,
-  repo: string,
-  path: string,
-  ref: string,
-): Promise<T | null> {
-  const text = await getText(octokit, owner, repo, path, ref);
-  if (!text) return null;
-  try {
-    return JSON.parse(text) as T;
-  } catch {
-    return null;
-  }
-}
-
-async function pathExists(
-  octokit: Octo,
-  owner: string,
-  repo: string,
-  path: string,
-  ref: string,
-): Promise<boolean> {
-  try {
-    await octokit.rest.repos.getContent({ owner, repo, path, ref });
-    return true;
-  } catch {
-    return false;
-  }
+function githubStatus(error: unknown): number | undefined {
+  return (error as { status?: number } | null)?.status;
 }
 
 function pickAppName(appName: unknown): string | null {
@@ -167,116 +116,94 @@ export async function computeRepoSeed(
   repo: RepoLite,
 ): Promise<AppSeedData | null> {
   const name = repo.name;
-  // 모든 config/워크플로우 존재 판정을 레포의 실제 기본 브랜치에서 일관되게 수행한다.
-  const ref = repo.defaultBranch;
+  const identity = { owner: org, repo: name };
+  const commit = await octokit.rest.repos.getCommit({
+    ...identity,
+    ref: repo.defaultBranch,
+    per_page: 1,
+  }).catch((error: unknown) => {
+    if (githubStatus(error) === 409) return null; // 빈 Git 저장소
+    throw error;
+  });
+  if (!commit) return null;
+  const ref = commit.data.sha;
+  const treeSha = commit.data.commit.tree.sha;
+  const { data: tree } = await octokit.rest.git.getTree({
+    ...identity,
+    tree_sha: treeSha,
+    recursive: "1",
+  });
+  if (tree.sha !== treeSha) throw new Error("REPOSITORY_TREE_MISMATCH");
+
+  // 잘린 목록으로 파일 부재를 판단할 수 없으므로 같은 커밋에 경로를 직접 확인한다.
+  const paths = tree.truncated ? null : new Map(tree.tree.map((entry) => [entry.path, entry.type]));
+  async function getContent(path: string) {
+    try {
+      return (await octokit.rest.repos.getContent({ ...identity, path, ref })).data;
+    } catch (error) {
+      if (paths === null && githubStatus(error) === 404) return null;
+      throw error;
+    }
+  }
+
+  async function getText(path: string): Promise<string | null> {
+    if (paths && paths.get(path) !== "blob") return null;
+    const data = await getContent(path);
+    if (!data || Array.isArray(data) || data.type !== "file" || !("content" in data) || !data.content) return null;
+    return Buffer.from(data.content, "base64").toString("utf8");
+  }
+
+  async function getJson<T>(path: string): Promise<T | null> {
+    const text = await getText(path);
+    if (!text) return null;
+    try {
+      return JSON.parse(text) as T;
+    } catch {
+      return null;
+    }
+  }
+
+  async function pathExists(path: string): Promise<boolean> {
+    return paths ? paths.has(path) : (await getContent(path)) !== null;
+  }
 
   const godotProject =
-    (await getText(octokit, org, name, "project.godot", ref)) ??
-    (await getText(octokit, org, name, "godot/project.godot", ref)) ??
-    (await getText(octokit, org, name, "game/project.godot", ref));
+    (await getText("project.godot")) ??
+    (await getText("godot/project.godot")) ??
+    (await getText("game/project.godot"));
   const isGodot = godotProject != null;
-  const hasPackageJson =
-    (await pathExists(octokit, org, name, "package.json", ref)) ||
-    (await pathExists(octokit, org, name, "app/package.json", ref));
-  if (!isGodot && !hasPackageJson) return null; // RN/Godot 아님(예: Unity)
+  const hasPackageJson = isGodot || (await pathExists("package.json")) || (await pathExists("app/package.json"));
+  if (!hasPackageJson) return null;
 
   const engine: AppEngine = isGodot ? "GODOT" : "RN";
-
-  const play = await getJson<PlayConfig>(
-    octokit,
-    org,
-    name,
-    "play-store/google-play.config.json",
-    ref,
-  );
-
-  const appStore = await getJson<AppStoreConfig>(
-    octokit,
-    org,
-    name,
-    "app-store/app-store.config.json",
-    ref,
-  );
-  // 초기 레포의 최상위 형식과 최신 Godot 레포의 app.* 형식을 모두 지원한다.
-  // 필드별로 최상위 값을 우선해 기존 설정의 의미를 바꾸지 않는다.
+  const play = await getJson<PlayConfig>("play-store/google-play.config.json");
+  const appStoreConfigPath = "app-store/app-store.config.json";
+  const appStore = await getJson<AppStoreConfig>(appStoreConfigPath);
+  // 기존 최상위 필드를 우선하고 최신 Godot의 중첩 app 필드를 지원한다.
   const appStoreBundleId = appStore?.bundleId ?? appStore?.app?.bundleId;
   const appStoreAppleTeamId = appStore?.appleTeamId ?? appStore?.app?.appleTeamId;
   const appStoreSku = appStore?.sku ?? appStore?.app?.sku;
   const appStoreType = appStore?.appType ?? appStore?.app?.appType;
+  const firebaserc = await getJson<FirebaseRc>(".firebaserc");
 
-  const firebaserc = await getJson<FirebaseRc>(octokit, org, name, ".firebaserc", ref);
-
-  // AIT(Granite/Bedrock) 앱의 aitAppName 메타데이터 추출. engine과 무관하게 두 config 위치를 확인한다.
-  // Granite 앱은 RN(apps/ait/granite.config.ts) 또는 web/Vite(레포 루트 granite.config.ts) 레이아웃일 수 있고,
-  // 별도로 apps-in-toss/apps-in-toss.config.json 을 둘 수도 있다(예: Godot).
-  // (marketTargets 의 ait 포함 여부는 config 가 아니라 아래 표준 배포 워크플로우 존재로 판정한다.)
-  const rootGranite = await getText(octokit, org, name, "granite.config.ts", ref);
-  const rnGranite = await getText(octokit, org, name, "apps/ait/granite.config.ts", ref);
-  const aitReal = await getJson<{ appName?: unknown; title?: unknown }>(
-    octokit,
-    org,
-    name,
-    "apps-in-toss/apps-in-toss.config.json",
-    ref,
-  );
-
-  const graniteText = rootGranite ?? rnGranite;
-
-  // aitAppName 은 실제 config 우선. granite.config.ts 는 appName: 정규식으로, apps-in-toss.config.json 은 pickAppName 으로 추출.
+  // 실제 앱인토스 설정을 우선하고 루트 및 RN의 Granite 레이아웃을 지원한다.
+  const aitReal = await getJson<{ appName?: unknown; title?: unknown }>("apps-in-toss/apps-in-toss.config.json");
+  const graniteText = aitReal ? null : (await getText("granite.config.ts")) ?? (await getText("apps/ait/granite.config.ts"));
   const graniteAppName = graniteText?.match(/appName\s*:\s*["'`]([^"'`]+)["'`]/)?.[1] ?? null;
   const aitAppName = aitReal ? pickAppName(aitReal.appName) : graniteAppName;
   const aitTitle = aitReal ? pickAppName(aitReal.title) : null;
 
-  const hasWeb = await pathExists(octokit, org, name, "web", ref);
-  const opsManifestText = await getText(
-    octokit,
-    org,
-    name,
-    APP_OPS_MANIFEST_PATH,
-    ref,
-  );
-  const { manifest: opsManifest, error: opsManifestError } =
-    parseAppOpsManifestText(opsManifestText);
+  const hasWeb = await pathExists("web");
+  const opsManifestText = await getText(APP_OPS_MANIFEST_PATH);
+  const { manifest: opsManifest, error: opsManifestError } = parseAppOpsManifestText(opsManifestText);
 
-  // marketTargets = 실제로 dispatch 가능한 마켓만 포함한다(= Backoffice/Slack /deploy가 진실이 되도록).
-  // deployTargetsFor 가 marketTargets → 표준 배포 caller 워크플로우로 매핑하므로(ait→deploy-apps-in-toss.yml,
-  // play→deploy-google-play.yml, appstore→deploy-app-store.yml), config 만 있고 해당 워크플로우가 없으면
-  // (예: deploy-godot-pages.yml 만 둔 Godot 게임) dispatch 가 404 였다.
-  // 따라서 config 존재가 아니라 기본 브랜치의 표준 배포 워크플로우 파일 존재를 근거로 삼는다.
-  const hasPlayWorkflow = await pathExists(
-    octokit,
-    org,
-    name,
-    ".github/workflows/deploy-google-play.yml",
-    ref,
-  );
-  const hasAppStoreWorkflow = await pathExists(
-    octokit,
-    org,
-    name,
-    ".github/workflows/deploy-app-store.yml",
-    ref,
-  );
-  // App Store 는 GitHub 워크플로가 dispatch 대상이 아니다. Xcode Cloud 가 archive·upload 하고
-  // 트리거는 Backoffice 가 ASC ciBuildRuns 로 직접 한다. 워크플로 파일 존재로 판정하면
-  // Xcode Cloud 로 이관해 그 파일을 지운 저장소에서 App Store 대상이 통째로 사라진다.
-  const hasAppStoreConfig = await pathExists(
-    octokit,
-    org,
-    name,
-    "app-store/app-store.config.json",
-    ref,
-  );
+  // GitHub 마켓은 기본 브랜치 표준 caller를, Xcode Cloud는 설정과 스크립트 존재를 확인한다.
+  const hasPlayWorkflow = await pathExists(".github/workflows/deploy-google-play.yml");
+  const hasAppStoreWorkflow = await pathExists(".github/workflows/deploy-app-store.yml");
+  const hasAppStoreConfig = await pathExists(appStoreConfigPath);
   const hasXcodeCloudScripts =
-    (await pathExists(octokit, org, name, "xcode-cloud/ci_scripts", ref)) ||
-    (await pathExists(octokit, org, name, "apps/mobile/ios/ci_scripts", ref));
-  const hasAitWorkflow = await pathExists(
-    octokit,
-    org,
-    name,
-    ".github/workflows/deploy-apps-in-toss.yml",
-    ref,
-  );
+    (await pathExists("xcode-cloud/ci_scripts")) || (await pathExists("apps/mobile/ios/ci_scripts"));
+  const hasAitWorkflow = await pathExists(".github/workflows/deploy-apps-in-toss.yml");
 
   // 파생은 순수 함수(deriveMarketTargets)로 위임 → 단위 테스트 가능.
   // marketTargets 는 아래 워크플로우 존재 신호(+hasWeb)의 결정적 파생이다.

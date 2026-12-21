@@ -70,6 +70,7 @@ export interface SeedRegistryResult {
 }
 
 let seeding = false;
+const REPOSITORY_CONCURRENCY = 3;
 
 export async function seedRegistry(
   opts: { backfill?: boolean } = {},
@@ -86,6 +87,13 @@ export async function seedRegistry(
     };
   }
   seeding = true;
+  const startedAt = Date.now();
+  const timings: Record<string, number> = {};
+  let state: SeedRegistryResult["state"] | "failed" = "failed";
+  let seeded = 0;
+  let skipped = 0;
+  let failed = 0;
+  let targetCount = 0;
   try {
     const org = env.githubOrg();
     const octokit = await getInstallationOctokit();
@@ -103,28 +111,34 @@ export async function seedRegistry(
           && (!policy || policy.classification === "PRODUCT_APP_CANDIDATE");
       },
     );
+    targetCount = targets.length;
+    timings.listMs = Date.now() - startedAt;
 
-    let seeded = 0;
-    let skipped = 0;
-    let failed = 0;
-    for (const r of targets) {
-      try {
-        const result = await seedRepo(octokit, org, {
-          name: r.name,
-          full_name: r.full_name,
-          id: r.id,
-          private: r.private,
-          defaultBranch: r.default_branch ?? "main",
-          description: r.description,
-        });
-        if (result === "seeded") seeded++;
-        else skipped++;
-      } catch (e) {
-        failed++;
-        console.error(`[seed] ${r.full_name} 실패:`, e);
+    const scanStartedAt = Date.now();
+    let next = 0;
+    await Promise.all(Array.from({ length: Math.min(REPOSITORY_CONCURRENCY, targets.length) }, async () => {
+      while (next < targets.length) {
+        const r = targets[next++];
+        try {
+          const result = await seedRepo(octokit, org, {
+            name: r.name,
+            full_name: r.full_name,
+            id: r.id,
+            private: r.private,
+            defaultBranch: r.default_branch ?? "main",
+            description: r.description,
+          });
+          if (result === "seeded") seeded++;
+          else skipped++;
+        } catch (e) {
+          failed++;
+          console.error(`[seed] ${r.full_name} 실패:`, e);
+        }
       }
-    }
+    }));
+    timings.scanMs = Date.now() - scanStartedAt;
 
+    const platformStartedAt = Date.now();
     let platformBound = 0;
     try {
       const platformBindings = await syncPlatformRegistryBindings(octokit, org);
@@ -133,9 +147,11 @@ export async function seedRegistry(
       failed++;
       console.error("[seed] Platform registry binding 실패:", e);
     }
+    timings.platformMs = Date.now() - platformStartedAt;
 
     let backfilled = 0;
     if (opts.backfill !== false) {
+      const backfillStartedAt = Date.now();
       const apps = await prisma.app.findMany({ select: { repoFullName: true } });
       for (const a of apps) {
         try {
@@ -146,18 +162,23 @@ export async function seedRegistry(
           console.error(`[seed] backfill ${a.repoFullName} 실패:`, e);
         }
       }
+      timings.backfillMs = Date.now() - backfillStartedAt;
     }
 
+    state = failed === 0 ? "completed" : "partial";
     return {
       seeded,
       skipped,
       backfilled,
       platformBound,
       failed,
-      state: failed === 0 ? "completed" : "partial",
+      state,
       ok: failed === 0,
     };
   } finally {
     seeding = false;
+    console.info("[seed] 실행 결과", {
+      state, targets: targetCount, seeded, skipped, failed, ...timings, durationMs: Date.now() - startedAt,
+    });
   }
 }
