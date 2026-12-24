@@ -6,7 +6,6 @@ export interface RevenueBasis {
   appStore: { through: string | null; failed: number; waiting: number; unclassified: number };
   play: { failed: boolean; updatedDay: string | null };
   kdp: { failed: boolean; through: string | null };
-  console: { day: string; landed: number; expected: number };
 }
 const sections: Array<{ category: RevenueCategory; title: string; noun: string; correction: string; limit: number }> = [
   { category: "app", title: "📱 앱 판매", noun: "판매", correction: "환불·정정", limit: 10 },
@@ -39,13 +38,11 @@ function basisLines(basis: RevenueBasis, month: string, reportDay: string): stri
   const { appStore, play, kdp } = basis, day = (value: string) => shortDay(value, reportDay), monthLabel = `${Number(month.slice(5))}월`;
   const apple = [appStore.failed ? `${appStore.failed}개 앱 수집 실패` : null, appStore.waiting ? `${appStore.waiting}개 앱 자료 대기` : null, appStore.unclassified ? `종류를 모르는 구매 ${appStore.unclassified}건 제외` : null].filter(Boolean).map((note) => ` · ${note}`).join("");
   const delay = "판매 뒤 3~7일에 반영";
-  const { landed, expected } = basis.console;
   return [
     appStore.through === null ? `- ⚠️ App Store 미수집${apple}` : `- ${appStore.failed || appStore.unclassified ? "⚠️ " : ""}App Store ${day(appStore.through)}까지${apple}`,
     play.failed ? `- ⚠️ Google Play 최근 수집 실패 · ${play.updatedDay ? `${day(play.updatedDay)} 파일 기준` : "확인된 자료 없음"}`
       : play.updatedDay ? `- Google Play ${monthLabel} 파일 ${day(play.updatedDay)} 갱신 · ${delay}` : `- Google Play ${monthLabel} 판매 파일 없음 · ${delay}`,
     kdp.failed ? `- ⚠️ KDP 최근 수집 실패 · ${kdp.through ? `${day(kdp.through)}까지` : "확인된 자료 없음"}` : `- KDP ${kdp.through ? `${day(kdp.through)}까지` : "자료 없음"} · 예상 로열티`,
-    landed === 0 ? `- ⚠️ 앱인토스 ${day(basis.console.day)} 미수집` : `- 앱인토스 ${day(basis.console.day)}${landed < expected ? ` · ${expected}개 중 ${landed}개 도착` : "까지"}`,
   ];
 }
 

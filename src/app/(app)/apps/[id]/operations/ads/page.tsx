@@ -4,7 +4,7 @@ import { ToolCatalog, WorkspaceSection } from "@/components/app-ops/WorkspaceUi"
 import { toolsForSection } from "@/lib/app-ops/manifest";
 import { visibleAppWhere } from "@/lib/domain/app-visibility";
 import { dbDay } from "@/lib/analytics/metric-day";
-import { primaryListingForSlug } from "@/lib/analytics/ait-apps";
+import { AIT_METRICS_ENDED_LABEL, primaryListingForSlug } from "@/lib/analytics/ait-apps";
 import { prisma } from "@/lib/prisma";
 
 export default async function AppAdsPage({ params }: { params: Promise<{ id: string }> }) {
@@ -60,12 +60,12 @@ export default async function AppAdsPage({ params }: { params: Promise<{ id: str
           <AdCard label="GA4 실제 노출 사용자" value={ga4?.networkAdUsers} date={ga4?.date} />
           <AdCard label="GA4 실제 광고 노출" value={ga4?.networkAdImpressions} date={ga4?.date} />
           <AdCard
-            label="AIT 광고 노출"
+            label={`앱인토스 광고 노출 · ${AIT_METRICS_ENDED_LABEL}`}
             value={consoleMetric?.iaaImpressions}
             date={consoleMetric?.date}
           />
           <AdCard
-            label="AIT 광고 수익"
+            label={`앱인토스 광고 수익 · ${AIT_METRICS_ENDED_LABEL}`}
             value={
               consoleMetric?.iaaEarningKrw != null
                 ? `₩${Math.round(consoleMetric.iaaEarningKrw).toLocaleString("ko-KR")}`

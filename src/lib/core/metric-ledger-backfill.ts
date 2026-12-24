@@ -10,11 +10,9 @@ import {
 } from "@/lib/analytics/metric-day";
 import {
   recordObservations,
-  type MetricObservationState,
   type ObservationInput,
 } from "@/lib/analytics/coverage";
-import { consoleCoverageTargets, ga4CoverageTargets } from "@/lib/analytics/targets";
-import { consoleRowState } from "@/lib/analytics/console-values";
+import { ga4CoverageTargets } from "@/lib/analytics/targets";
 import { backfillGa4State } from "@/lib/analytics/observation";
 
 // 원장이 생기기 전 기간을 채운다.
@@ -26,14 +24,11 @@ import { backfillGa4State } from "@/lib/analytics/observation";
 //   - 일별 테이블이 지금도 없다               → not_landed
 // landedAt 은 채우지 않는다. 언제 착지했는지는 소급할 수 없고, 지어낸 시각으로
 // 발행 시각을 정하면 그 결정의 근거가 거짓이 된다.
-//
-// 콘솔은 행이 있어도 부분 저장일 수 있다. 수집 서비스와 같은 완료 기준으로 가른다.
 
 export interface LedgerBackfillResult {
   endDate: string;
   windowDays: number;
   ga4: { targets: number; cells: number; observed: number; empty: number; notLanded: number };
-  console: { targets: number; cells: number; observed: number; notLanded: number; failed: number };
   errors: { slug: string; error: string }[];
 }
 
@@ -52,7 +47,6 @@ export async function backfillMetricLedger(
     endDate: end,
     windowDays: opts.windowDays,
     ga4: { targets: 0, cells: 0, observed: 0, empty: 0, notLanded: 0 },
-    console: { targets: 0, cells: 0, observed: 0, notLanded: 0, failed: 0 },
     errors: [],
   };
 
@@ -80,31 +74,6 @@ export async function backfillMetricLedger(
     } catch (e) {
       result.errors.push({ slug: target.slug, error: (e as Error).message.slice(0, 300) });
     }
-  }
-
-  const console_ = await consoleCoverageTargets();
-  result.console.targets = console_.targets.length;
-  for (const target of console_.targets) {
-    const rows = await prisma.appConsoleMetricDaily.findMany({
-      where: { appId: target.appId, miniAppId: target.listingId, date: range },
-      select: { date: true, iaaImpressions: true, iaaEarningKrw: true, iapTrxAmountKrw: true, iapSettlementKrw: true, payingUsers: true, raw: true },
-    });
-    const stored = new Map(rows.map((row) => [dbDay(row.date), row]));
-    const observations: ObservationInput[] = days.map((day) => {
-      const row = stored.get(day);
-      const state: MetricObservationState = row ? consoleRowState(row) : "not_landed";
-      if (state === "observed") result.console.observed += 1;
-      else if (state === "failed") result.console.failed += 1;
-      else result.console.notLanded += 1;
-      return {
-        source: "ait_console" as const,
-        appId: target.appId,
-        listingId: target.listingId,
-        day,
-        state,
-      };
-    });
-    result.console.cells += await recordObservations(observations, now);
   }
 
   return result;

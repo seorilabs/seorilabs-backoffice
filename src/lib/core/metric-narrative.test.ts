@@ -5,26 +5,13 @@ import test from "node:test";
 import { narrativeFacts, narrativeSkeleton } from "@/lib/core/metric-narrative";
 import {
   evaluateMovement,
-  type ConsoleListingSeries,
-  type ConsoleRow,
   type Ga4AppGap,
   type PortfolioTotals,
 } from "@/lib/core/metric-highlights";
 
-const consoleRow = (date: string): ConsoleRow => ({
-  date: new Date(`${date}T00:00:00.000Z`),
-  dau: 1,
-  newUsers: 0,
-  iaaEarningKrw: 0,
-  iapTrxAmountKrw: 0,
-  iapSettlementKrw: 0,
-  payingUsers: 0,
-});
-
 const REF = "2026-08-28";
 const TOTALS: PortfolioTotals = {
   ga4Dau: { latest: 75, previous: 86, apps: 5 },
-  console: { iaaKrw: 38, iapKrw: 0, previousIaaKrw: 25, listings: 10 },
 };
 
 const move = (o: Parameters<typeof evaluateMovement>[0]) => evaluateMovement(o);
@@ -172,35 +159,6 @@ test("수집 상태: 시계열을 주지 않으면 기존 사실만 넘긴다", 
   assert.doesNotMatch(facts, /수집 상태/);
 });
 
-test("수집 상태: 콘솔은 자기 최신 기준일과 보고서 기준일의 차이를 밝힌다", () => {
-  const consoleListing = (
-    label: string,
-    date: string,
-  ): ConsoleListingSeries => ({
-    app: { id: label, slug: label, displayName: label, type: "GAME" },
-    miniAppId: 1,
-    label,
-    listingLabel: null,
-    rowsDesc: [consoleRow(date)],
-  });
-  const facts = narrativeFacts({
-    refDate: REF,
-    totals: TOTALS,
-    movements: [],
-    ga4Series: [{ app: gap("제때 앱", REF).app, rowsDesc: [] }],
-    ga4Gaps: [],
-    consoleSeries: [
-      consoleListing("최신 리스팅", "2026-08-27"),
-      consoleListing("밀린 리스팅", "2026-08-20"),
-    ],
-    consoleMissing: ["수집 없는 리스팅"],
-  });
-  assert.match(facts, /콘솔 최신 스냅샷 기준일 2026-08-27/);
-  assert.match(facts, /보고서 기준일과 1일 차이/);
-  assert.match(facts, /그 기준일 스냅샷 보유 1\/3개 리스팅/);
-  assert.match(facts, /콘솔 수집이 한 번도 없는 리스팅 1개: 수집 없는 리스팅/);
-});
-
 // ── 실제 호출 경로 ──────────────────────────────────────────────────────
 // ga4Series 는 기준일 스냅샷이 있는 앱만 담는다(합계를 오염시키지 않으려고). 그래서
 // 공백을 ga4Series 로 추론하려 하면 실제 경로에서는 언제나 "100% 보유"가 된다.
@@ -247,7 +205,6 @@ test("분석 실패와 비교 근거 부족은 범용 가설·과제로 채우�
     refDate: "2026-09-13",
     totals: {
       ga4Dau: { latest: 15, previous: null, apps: 2 },
-      console: { iaaKrw: 0, iapKrw: 0, previousIaaKrw: null, listings: 0 },
     },
     movements: [],
   });

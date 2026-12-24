@@ -4,6 +4,7 @@ import { retryPrismaConflict } from "@/lib/prisma-conflict";
 import { prisma } from "@/lib/prisma";
 import { collectHighlightData, dailyReportContext, metricHighlightDedupeKey } from "@/lib/core/metric-highlights";
 import { assembleOrgReportDocument, orgTrendSeries, saveOrgReport } from "@/lib/core/org-report";
+import { keepConsoleFacts } from "./ended-console";
 import { parseOrgReportDocument, orgReportDocumentSchema, type OrgReportDocument } from "@/lib/core/org-report-schema";
 import { metricSourceInventory } from "@/lib/analytics/source-inventory";
 import { dbDay, metricDayStart, shiftMetricDay, lastElapsedMetricDay, toDbDay } from "@/lib/analytics/metric-day";
@@ -19,7 +20,8 @@ import { reportCohorts } from "./cohorts";
 import { providerMetricSeries } from "@/lib/analytics/report-query";
 import { metricDayWindow } from "@/lib/analytics/metric-day";
 
-async function freezeDailyReport(now: Date, refDate: string, db: Prisma.TransactionClient) {
+/** 이미 발행한 날을 다시 계산할 때는 published를 넘겨, 수집이 끝난 앱인토스 값을 발행본 그대로 둔다. */
+async function freezeDailyReport(now: Date, refDate: string, db: Prisma.TransactionClient, published?: OrgReportDocument) {
   const schedule = dailyReportSchedule(metricDayStart(shiftMetricDay(refDate, 1)));
     const data = await collectHighlightData(now, refDate, db);
     const sources = await metricSourceInventory(refDate, db, now);
@@ -31,12 +33,13 @@ async function freezeDailyReport(now: Date, refDate: string, db: Prisma.Transact
     const finance = await db.sourceCollectionRun.findFirst({ where: { source: "finance-costs", target: financeMonth(schedule.dueAt).month, completedAt: { lte: now } }, orderBy: { completedAt: "desc" } });
     const parsedCost = orgReportDocumentSchema.shape.costs.safeParse(finance?.coverage ?? null);
     const costSnapshot = parsedCost.success && parsedCost.data ? { ...parsedCost.data, collectedAt: parsedCost.data.collectedAt ?? finance?.completedAt?.toISOString() } : null;
-    const doc = assembleOrgReportDocument({ data, narrative: null, costs: costSnapshot ?? null, origin: "published", generatedAt: now });
-    doc.edition = {
+    const assembled: OrgReportDocument = { ...assembleOrgReportDocument({ data, narrative: null, costs: costSnapshot ?? null, origin: "published", generatedAt: now }), edition: {
       cutoffAt: schedule.cutoffAt.toISOString(), dueAt: schedule.dueAt.toISOString(), frozenAt: now.toISOString(),
-      inputHash: "", sources, trend, cohorts, providerMetrics, weekly: weeklyReportSummary(trend, schedule.dueAt), context, changes: [], conclusions: [...context.map((line) => line.replace(/^- /, "")), ...reportConclusions(doc)].slice(0, 3), actions,
-    };
-    doc.edition.inputHash = reportFactsHash(doc);
+      inputHash: "", sources, trend, cohorts, providerMetrics, weekly: weeklyReportSummary(trend, schedule.dueAt), context, changes: [], conclusions: [], actions,
+    } };
+    const doc = published ? keepConsoleFacts(published, assembled) : assembled;
+    doc.edition!.conclusions = [...context.map((line) => line.replace(/^- /, "")), ...reportConclusions(doc)].slice(0, 3);
+    doc.edition!.inputHash = reportFactsHash(doc);
     return { data, doc };
 }
 
@@ -175,7 +178,7 @@ export async function correctDailyReport(now = new Date(), refDate = shiftMetric
   const initial = await prisma.orgReportDaily.findUnique({ where: { date: toDbDay(refDate) } });
   const before = initial ? parseOrgReportDocument(initial.report) : null;
   if (!before?.published || !before.edition) return { day: refDate, action: "none", version: null, requeued: 0 };
-  const frozen = await prisma.$transaction((db) => freezeDailyReport(now, refDate, db), {
+  const frozen = await prisma.$transaction((db) => freezeDailyReport(now, refDate, db, before), {
     isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 120_000,
   });
   if (sameReportFacts(before, frozen.doc)) return { day: refDate, action: "none", version: initial!.version, requeued: 0 };

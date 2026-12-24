@@ -24,12 +24,11 @@ AdMob은 header·row·footer와 matchingRowCount·경고를 검사한다. micro 
 
 ## 새 앱 연결과 누락 점검
 
-10:00 GA4 수집이 끝나면 이벤트가 들어오는데 수집하지 않는 GA4 속성과, App Store에 공개됐는데 분석 연결이 없는 앱을 찾아 “앱 지표 연결”로 알린다. 앱인토스는 수집 직전에 콘솔의 미니앱 목록과 대조해 “앱인토스 앱 연결”로 알린다. 연결하면 다음 점검에서 해소된다. GA4 속성이 없는 앱, 검색어, AdMob, Android 품질 연결은 이 점검이 알리지 않는다.
+10:00 GA4 수집이 끝나면 이벤트가 들어오는데 수집하지 않는 GA4 속성과, App Store에 공개됐는데 분석 연결이 없는 앱을 찾아 “앱 지표 연결”로 알린다. 연결하면 다음 점검에서 해소된다. GA4 속성이 없는 앱, 검색어, AdMob, Android 품질 연결은 이 점검이 알리지 않는다.
 
 - **GA4:** 속성에 일별 BigQuery 내보내기를 만든다. 관리 API로 만들었으면 게임 프로젝트에서 `firebase-measurement@system.gserviceaccount.com`에 `roles/bigquery.user`와 `roles/logging.logWriter`를 준다. 수집 계정(`shared/gcp/ga4-fleet-reader`)에 `roles/bigquery.dataViewer`와 `roles/bigquery.jobUser`를 준 뒤 중앙 설정의 `ga4`에 프로젝트와 데이터셋을 넣는다. 스토어 패키지를 바꿔 앱 스트림이 늘면 내보내기의 대상 스트림에도 추가한다. 내보내기는 켠 다음 날부터 확인한다.
   새 스트림을 내보내기에 추가하면 GA4 관리 변경 이력에서 BigQuery 연결 ID와 스트림이 처음 포함된 시각을 확인한다. [공급자 관측 API](FLEET_CONTROL_PLANE.md)에 앱의 저장소 ID, `provider: google-analytics`, `resourceType: ga4-bigquery-link`, `resourceId: properties/<propertyId>/bigQueryLinks/<linkId>`를 넣고 `payload: { "schemaVersion": 1, "streams": [{ "streamId": "<숫자 ID>", "firstLinkedAt": "<ISO 8601>", "changeEventId": "<변경 이력 ID>" }] }`를 기록한다. 재연결이 있었다면 최초 연결 시각을 확인한다.
 - **App Store 분석:** App Store Connect에서 ONGOING과 ONE_TIME_SNAPSHOT 보고서 요청을 만들고, 지표 보고 소스에 연결을 추가한다.
-- **앱인토스:** `src/lib/analytics/ait-apps.ts`의 `AIT_LISTINGS`에 추가해 배포한다. 첫 수집은 콘솔의 첫 출시일부터 시작한다. 수집하지 않을 앱은 `AIT_EXCLUDED_MINI_APPS`에 이유와 함께 넣는다.
 
 ## 수집과 발행
 
@@ -67,7 +66,7 @@ Android vitals는 오류·응답 없음의 일별 공급자 비율과 반올림 
 
 GA4 조회 비용은 Node SDK가 반환한 세 번째 공식 응답의 job ID·처리/과금 바이트·cacheHit를 기록한다. 폴링 응답에 비용이 없으면 같은 job의 공식 metadata를 읽는다. 비용 조회 실패는 이미 관측한 행을 잃게 하지 않으며 쿼리 원장에 일부 수집과 미확인을 남긴다.
 
-앱인토스의 기존 원장은 확인한 필드만 저장했을 때도 `failed`와 `확인된 지표만 부분 저장`을 기록한다. 통합 수집 현황은 이 저장 완료 근거가 있는 경우 `partial`과 해당 기준일을 표시하고 일부 지표 확보 대상과 완전 관측 대상을 따로 센다. 실제 저장 실패, 저장 보류, 미도착과 GA4 실패는 이 해석으로 바꾸지 않는다. 원래 원장과 저장 수치, 완전 관측의 합산 분모는 유지한다.
+앱인토스 콘솔 수집은 2026-12-24에 끝났다. 수집 현황, 보고, 이슈 발굴은 앱인토스를 기대하지 않으며 화면은 저장된 과거 자료에 “수집 종료(2026-12-24)”를 표시한다. 수집 종료 전에 발행한 보고서를 다시 계산할 때는 발행본의 앱인토스 값을 그대로 옮긴다. 값이 사라진 것을 정정으로 보고 다시 보내지 않게 하기 위해서다.
 
 GA4는 이벤트가 없는 날의 일별 내보내기 테이블을 만들지 않고, 첫 이벤트 전에는 데이터셋도 만들지 않는다. 원장은 이런 날을 활동 0으로 바꾸지 않고 `not_landed`로 남긴다. 수집 장애는 조회 실패와, 기준일에서 3~9일 지난 날에 내보내기 대상 스트림의 GA4 이벤트가 있는데 테이블이 없는 경우에만 낸다. 확인된 스트림 연결일 다음 날부터 센다. 스트림 이력이 없으면 속성의 연결일을 사용한다. GA4 자체 집계를 조회하지 못하면 정상으로 보지 않고 알린다. 내보내기가 도착한 적이 없고 이벤트도 없는 앱의 데이터셋 부재는 실행 이력에 `GA4_FIRST_EXPORT_PENDING`으로 기록한다.
 

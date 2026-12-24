@@ -3,14 +3,15 @@
 // as-of 해석기(as-of.ts)와 원장 쓰기(coverage.ts)가 둘 다 이것에 의존한다. 한쪽에
 // 두면 두 모듈이 서로를 import 해 순환이 생긴다.
 
-export const METRIC_SOURCES = ["ga4", "ait_console"] as const;
+// 원장에는 2026-12-24에 수집을 끝낸 ait_console 행도 남아 있다. 새로 쓰거나 기대하지 않는다.
+export const METRIC_SOURCES = ["ga4"] as const;
 export type MetricSource = (typeof METRIC_SOURCES)[number];
 
 export const METRIC_OBSERVATION_STATES = [
   "observed", // 소스가 그 날을 응답했고 값을 저장했다.
-  "empty", // 소스가 그 날을 응답했고 그 대상의 활동이 진짜 0 이다(GA4 테이블 착지, 콘솔 전 지표 정상 응답).
-  "not_landed", // export/푸시가 아직 없다. 나중에 채워질 수 있다.
-  "failed", // 쿼리·푸시가 오류로 끝났다. 재시도 대상.
+  "empty", // 소스가 그 날을 응답했고 그 대상의 활동이 진짜 0 이다(GA4 테이블 착지).
+  "not_landed", // export가 아직 없다. 나중에 채워질 수 있다.
+  "failed", // 쿼리가 오류로 끝났다. 재시도 대상.
   "not_applicable", // 그 날 이 대상은 수집 범위가 아니다(출시 전·중단·매핑 없음).
 ] as const;
 export type MetricObservationState = (typeof METRIC_OBSERVATION_STATES)[number];
@@ -28,14 +29,12 @@ export function impliesLanded(state: MetricObservationState): boolean {
 /**
  * GA4 는 같은 상태로 두 번 이상 봐야 봉인한다. 한 번 관측만으로 봉인하면 첫 관측이
  * 미완결 테이블이었을 때 낮은 값이 영구 고정된다(09-12 에 실제로 그럴 뻔했다).
- * 콘솔은 전날 새벽 회차만 집계가 덜 끝나 있을 수 있어 경과일만 본다.
  */
 export const SEAL_RULES: Record<
   MetricSource,
   { minAgeDays: number; minObservations: number }
 > = {
   ga4: { minAgeDays: 2, minObservations: 2 },
-  ait_console: { minAgeDays: 3, minObservations: 1 },
 };
 
 /**

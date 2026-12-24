@@ -30,7 +30,6 @@ test("소스 계약: 대상에서 빠진 앱은 skipped 로 드러난다", () =>
   const source = readFileSync("src/lib/analytics/targets.ts", "utf8");
   // 조용히 빠지면 분모가 줄어든 것을 아무도 모른다.
   assert.match(source, /skipped\.push\(app\.slug\)/u);
-  assert.equal((source.match(/skipped\.push\(app\.slug\)/gu) ?? []).length, 2);
 });
 
 test("appId 필터는 한 앱만 선택하고 잘못된 대상은 거절한다", async () => {

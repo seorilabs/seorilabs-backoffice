@@ -4,7 +4,6 @@ import { visibleAppWhere } from "@/lib/domain/app-visibility";
 import { lastElapsedMetricDay, metricDayOf, toDbDay } from "@/lib/analytics/metric-day";
 import { BOOK_SALES_ACCOUNT, BOOK_SALES_SOURCE } from "@/lib/book-sales/contract";
 import { resolveGa4Target } from "@/lib/ga4/datasets";
-import { resolveAitTarget } from "@/lib/analytics/ait-apps";
 import { configRevisionPayloadSchema } from "@/lib/control-plane/contracts";
 import { sourceStateLabel, collectionTarget } from "./collection";
 
@@ -34,6 +33,9 @@ export async function feedbackOverview(appId?: string) {
   ]);
   return { apps, reviews, market, insights };
 }
+/** 2026-12-24에 끝낸 앱인토스 수집의 실행 기록. 남아 있어도 확인할 일이 아니다. */
+const ENDED_SOURCES = ["ait_console", "ait-console-run", "ait-console-push"];
+
 export async function sourceHealth(appId?: string) {
   const apps = await prisma.app.findMany({
     where: { ...visibleAppWhere, ...(appId ? { id: appId } : {}) },
@@ -47,8 +49,6 @@ export async function sourceHealth(appId?: string) {
       playPackage: true,
       firebaseProject: true,
       ga4Dataset: true,
-      aitWorkspaceId: true,
-      aitMiniAppId: true,
       configRevisions: { where: { status: "ACTIVE" }, orderBy: { revision: "desc" }, take: 1 },
     },
   });
@@ -56,7 +56,7 @@ export async function sourceHealth(appId?: string) {
   const day = lastElapsedMetricDay(new Date());
   const [attempts, ledger] = await Promise.all([
     prisma.sourceCollectionRun.findMany({
-      where: { source: { notIn: ["scheduled-batch", "operations-batch-observer"] }, OR: [{ appId: { in: ids } }, { appId: null }],
+      where: { source: { notIn: ["scheduled-batch", "operations-batch-observer", ...ENDED_SOURCES] }, OR: [{ appId: { in: ids } }, { appId: null }],
         // 책의 과거 월 관측은 해당 월의 이력이다. 예약 상태는 이번 달 시도로 판단한다.
         AND: [{ OR: [{ source: { not: BOOK_SALES_SOURCE } }, { target: `${BOOK_SALES_ACCOUNT}:${metricDayOf(new Date()).slice(0, 7)}` }] }] },
       orderBy: { startedAt: "desc" },
@@ -119,37 +119,34 @@ export async function sourceHealth(appId?: string) {
       },
     ];
   });
-  for (const app of apps)
-    for (const [source, applicable] of [
-      ["ga4", Boolean(resolveGa4Target(app))],
-      ["ait_console", Boolean(resolveAitTarget(app))],
-    ] as const) {
-      const entries = ledger.filter((entry) => entry.appId === app.id && entry.source === source);
-      if (!entries.length)
-        rows.push({
-          key: `${source}:${app.id}`,
-          source,
-          target: app.displayName,
-          appId: app.id,
-          state: applicable ? "not_landed" : "not_applicable",
-          label: sourceStateLabel(applicable ? "not_landed" : "not_applicable"),
-          dataThrough: null,
-          attemptedAt: null,
-          errorCode: null,
-        });
-      for (const entry of entries)
-        rows.push({
-          key: `${source}:${app.id}:${entry.listingId}`,
-          source,
-          target: `${app.displayName}${entry.listingId ? ` · ${entry.listingId}` : ""}`,
-          appId: app.id,
-          state: entry.state,
-          label: sourceStateLabel(entry.state),
-          dataThrough: entry.state === "observed" || entry.state === "empty" ? entry.day : null,
-          attemptedAt: entry.observedAt,
-          errorCode: entry.state === "failed" ? "METRIC_COLLECTION_FAILED" : null,
-        });
-    }
+  for (const app of apps) {
+    const source = "ga4", applicable = Boolean(resolveGa4Target(app));
+    const entries = ledger.filter((entry) => entry.appId === app.id && entry.source === source);
+    if (!entries.length)
+      rows.push({
+        key: `${source}:${app.id}`,
+        source,
+        target: app.displayName,
+        appId: app.id,
+        state: applicable ? "not_landed" : "not_applicable",
+        label: sourceStateLabel(applicable ? "not_landed" : "not_applicable"),
+        dataThrough: null,
+        attemptedAt: null,
+        errorCode: null,
+      });
+    for (const entry of entries)
+      rows.push({
+        key: `${source}:${app.id}:${entry.listingId}`,
+        source,
+        target: `${app.displayName}${entry.listingId ? ` · ${entry.listingId}` : ""}`,
+        appId: app.id,
+        state: entry.state,
+        label: sourceStateLabel(entry.state),
+        dataThrough: entry.state === "observed" || entry.state === "empty" ? entry.day : null,
+        attemptedAt: entry.observedAt,
+        errorCode: entry.state === "failed" ? "METRIC_COLLECTION_FAILED" : null,
+      });
+  }
   for (const app of apps) {
     const expected: Array<[string, string, boolean, boolean?]> = [];
     const markets = Array.isArray(app.marketTargets)

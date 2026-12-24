@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { UnifiedMetricRow } from "@/lib/analytics/unified-metrics";
-import { admobCells, applePurchaseCells, bookCells, consoleCells, playSaleCells } from "./revenue-sources";
+import { admobCells, applePurchaseCells, bookCells, playSaleCells } from "./revenue-sources";
 import { mergeRevenue } from "./revenue";
 import type { BookSalesSnapshot } from "@/lib/book-sales/contract";
 
@@ -36,10 +36,7 @@ test("책은 로열티로 세고 같은 판매의 주문 행을 더하지 않는
   assert.deepEqual(bookCells(null), []);
 });
 
-test("광고 추정치의 원·센트 미만 재계산을 새 수익으로 만들지 않는다", () => {
-  const row = { appId: "app-a", name: "게임 A", day: "2026-12-24", iapTrxAmountKrw: 3300, iapSettlementKrw: 2805.4 };
-  assert.deepEqual(consoleCells({ ...row, iaaEarningKrw: 100.2 }), consoleCells({ ...row, iaaEarningKrw: 99.8 }));
-  assert.deepEqual(consoleCells({ ...row, iaaEarningKrw: 100 }).map((cell) => [cell.category, cell.amount, cell.net]), [["ad", "100", null], ["iap", "3300", "2805"]]);
+test("광고 추정치의 센트 미만 재계산을 새 수익으로 만들지 않는다", () => {
   const ad = (value: number) => metric("ad_estimated_revenue", value, "", "USD");
   assert.deepEqual(admobCells("2026-12-24", app, [ad(0.121), ad(0.122)]).map((cell) => cell.amount), ["0.24"]);
   assert.deepEqual(admobCells("2026-12-24", app, [ad(0.001)]), []);

@@ -1,7 +1,5 @@
-import { AIT_EXCLUDED_MINI_APPS, AIT_LISTINGS } from "./ait-apps";
 import { propertyIdFromDataset } from "@/lib/ga4/realtime";
 import type { Ga4PropertyStreams } from "@/lib/ga4/admin";
-import type { ConsoleMiniApp } from "./console-sync/source";
 
 // 스토어나 GA4에는 자료가 있는데 백오피스 수집 설정에서 빠진 앱을 찾는다(순수).
 // 원천 조회와 알림은 호출하는 쪽이 한다.
@@ -42,11 +40,4 @@ export function appMissingGa4(streams: Ga4PropertyStreams, apps: readonly Connec
 
 export function appsMissingAppleAnalytics(apps: readonly ConnectionApp[]): ConnectionApp[] {
   return apps.filter((app) => app.active && app.onAppStore && !app.appleConnected);
-}
-
-/** 콘솔에서 운영 중인데 수집 목록에 없는 미니앱. */
-export function miniAppsMissingFromListings(miniApps: readonly ConsoleMiniApp[]): ConsoleMiniApp[] {
-  return miniApps.filter((miniApp) => miniApp.live
-    && !AIT_EXCLUDED_MINI_APPS.has(miniApp.miniAppId)
-    && !AIT_LISTINGS.some((listing) => listing.miniAppId === miniApp.miniAppId));
 }

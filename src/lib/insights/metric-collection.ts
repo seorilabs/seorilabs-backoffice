@@ -9,7 +9,7 @@ export const METRIC_WEEKLY_KIND = "metric-weekly";
 export async function reconcileMetricCollectionInsights() {
   // JSON 본문은 정렬하지 않는다. 큰 coverage가 MySQL 정렬 메모리를 소진하지 않게 한다.
   const ids = await prisma.sourceCollectionRun.findMany({
-    where: { source: { in: ["ga4", "ait-console-run", "ait-console-push"] }, completedAt: { not: null }, coverage: { path: "$.metricInsight.queued", equals: false } },
+    where: { source: "ga4", completedAt: { not: null }, coverage: { path: "$.metricInsight.queued", equals: false } },
     orderBy: { startedAt: "asc" }, take: 20, select: { id: true },
   });
   for (const { id } of ids) {
@@ -17,7 +17,7 @@ export async function reconcileMetricCollectionInsights() {
     const coverage = run.coverage as Prisma.JsonObject;
     const snapshot = coverage.metricInsight as { source: string; day: string; queued: boolean; facts: Evidence[] };
     await publishSignal({ dedupeKey: `metric-collection:${run.id}`, kind: METRIC_COLLECTION_KIND,
-      title: `${snapshot.source === "ga4" ? "GA4" : "앱인토스"} 수집 후 인사이트 · ${snapshot.day}`,
+      title: `GA4 수집 후 인사이트 · ${snapshot.day}`,
       facts: validatedEvidence(snapshot.facts), observedAt: run.completedAt!,
       sourceRefs: [{ label: "수집 지표와 근거", url: `https://backoffice.vzyx.xyz/analytics?date=${snapshot.day}` }],
     });

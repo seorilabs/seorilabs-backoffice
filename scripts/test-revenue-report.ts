@@ -27,9 +27,16 @@ async function main() {
   };
   const book = (capturedAt: string, runId: string, units: number) => ingestBookSales({ schemaVersion: 1, account: "kdp-wellknowngeek", month: "2026-12", capturedAt, runId, kind: "snapshot", periodEnd: capturedAt.slice(0, 10), sourceHash: "b".repeat(64),
     rows: [{ kind: "royalty", date: "2026-12-20", title: "그림책 B", identifier: "B000000001", marketplace: "Amazon.com", format: "paperback", unitsSold: units, refunds: 0, netUnits: units, royalty: (units * 1.5).toFixed(2), currency: "USD", transactionType: "Standard" }] }, new Date(capturedAt));
-  const consoleDay = async (day: string, iaaEarningKrw: number) => {
-    await prisma.appConsoleMetricDaily.create({ data: { appId: app.id, miniAppId: 1, date: toDbDay(day), iaaEarningKrw } });
-    await prisma.metricCollectionLedger.create({ data: { source: "ait_console", appId: app.id, listingId: 1, day: toDbDay(day), state: "observed", observedAt: new Date(`${day}T23:30:00Z`) } });
+  const ads = (day: string, value: number) => prisma.metricReportBatch.create({ data: {
+    appId: app.id, configRevisionId: "qa", connectionId: "admob", source: "admob", accountId: "publisher", resourceId: "admob-app", reportType: "network_country_format_ad_unit",
+    periodStart: toDbDay(day), periodEnd: toDbDay(day), grain: "daily", timeZone: "America/Los_Angeles", processingDate: toDbDay(day), sourceVersion: String(++version), sourceHash: "a".repeat(64),
+    sourceUri: "https://admob.googleapis.com/v1/accounts/qa/networkReport:generate", dedupeKey: String(version).padStart(64, "0"), runId: "qa",
+    rows: [{ metric: "ad_estimated_revenue", value, numerator: null, denominator: null, currency: "KRW", dimensions: {}, state: "observed", valueStatus: "provisional" }],
+  } });
+  // 수집을 끝낸 앱인토스의 저장 자료. 원장이 실패로 남아 있어도 보고에 나오면 안 된다.
+  const endedConsole = async (day: string) => {
+    await prisma.appConsoleMetricDaily.create({ data: { appId: app.id, miniAppId: 1, date: toDbDay(day), iaaEarningKrw: 700, iapTrxAmountKrw: 900 } });
+    await prisma.metricCollectionLedger.create({ data: { source: "ait_console", appId: app.id, listingId: 1, day: toDbDay(day), state: "failed", observedAt: new Date(`${day}T23:30:00Z`) } });
   };
   const text = async (day: string) => (await prisma.notificationEvent.findUniqueOrThrow({ where: { dedupeKey: `revenue-report:${day}` } }));
   const body = async (day: string) => ((await text(day)).payload as { text: string }).text;
@@ -40,7 +47,7 @@ async function main() {
   const coin = { day: "2026-12-18", packageName: "com.example.gamea", title: "코인 (게임 A)", kind: "iap", sku: "coin", currency: "KRW", units: 1, amount: "3300" };
   await play("2026-12-23T23:00:00Z", [coin]);
   await book("2026-12-23T23:00:00Z", "86c49447-08b4-4989-bd01-910a2bd7070d", 2);
-  await consoleDay("2026-12-23", 1000);
+  await ads("2026-12-23", 1000); await endedConsole("2026-12-23");
   const firstAt = new Date("2026-12-24T00:00:00Z");
   await sendRevenueReport(firstAt);
   const first = await body("2026-12-24");
@@ -57,16 +64,17 @@ async function main() {
   // 이튿날: 늦게 들어온 판매만 싣고, Play 수집이 실패해도 확인된 결제를 환불로 바꾸지 않는다.
   await purchase("2026-12-20", "2026-12-23", 4.99); await play("2026-12-24T23:00:00Z", [], "failed");
   await book("2026-12-24T23:00:00Z", "846aeab9-c873-4de5-ab97-3e5d2452abec", 2);
-  await consoleDay("2026-12-24", 500);
+  await ads("2026-12-24", 500);
   const secondAt = new Date("2026-12-25T00:00:00Z");
   await sendRevenueReport(secondAt);
   const second = await body("2026-12-25");
   assert.match(second, /📱 앱 판매\*\* · 12월 2건 · \$7\.98\n- 게임 A · App Store \*\*1건 · \$4\.99\*\* \(수수료 뒤 \$3\.49\) · 12-20\n\n/);
   assert.match(second, /📚 책 판매\*\* · 12월 2권 · \$3\n- 새로 확인된 판매 없음/);
   assert.match(second, /💎 인앱결제\*\* · 12월 1건 · 3,300원\n- 새로 확인된 결제 없음/);
-  assert.match(second, /- 게임 A · 앱인토스 \*\*500원\*\* · 12-24/);
+  assert.match(second, /- 게임 A · AdMob \*\*500원\*\* · 12-24/);
   assert.match(second, /- ⚠️ Google Play 최근 수집 실패 · 12-23 파일 기준/);
   assert.doesNotMatch(second, /환불|첫 보고/);
+  assert.doesNotMatch(first + second, /앱인토스/, "수집을 끝낸 앱인토스는 자료도 상태도 싣지 않는다");
 
   // 같은 날 다시 실행하면 어제와 비교하고, 이미 보낸 메시지를 고친다.
   const sent = await text("2026-12-25");

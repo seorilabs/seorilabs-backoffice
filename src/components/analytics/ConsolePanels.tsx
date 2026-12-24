@@ -164,7 +164,7 @@ export function ConsoleSection({
       <div className="space-y-2">
         {title && <div className="text-sm font-semibold text-neutral-700">{title}</div>}
         <div className="rounded-lg border border-neutral-200 bg-white p-6 text-center text-sm text-neutral-500">
-          수집된 콘솔 지표가 아직 없습니다. 콘솔 지표는 온디맨드 수집(대화형)으로 채워집니다.
+          저장된 앱인토스 콘솔 지표가 없습니다.
         </div>
       </div>
     );

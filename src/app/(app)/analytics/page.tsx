@@ -11,7 +11,7 @@ import {
 } from "@/components/analytics/MetricPanels";
 // 범용(스펙 구동) 앱 컨텐츠 세부 지표 — 모든 게임의 단일 렌더러. lucid-chess/happy-farm/
 // foam-party/crossword-puzzle 등 스펙(content-registry)이 등록된 앱은 모두 이 경로로 렌더된다.
-import { resolveAitTarget, listingsForSlug, primaryListingForSlug } from "@/lib/analytics/ait-apps";
+import { AIT_METRICS_ENDED_LABEL, resolveAitTarget, listingsForSlug, primaryListingForSlug } from "@/lib/analytics/ait-apps";
 import { type ConsoleMetricDaily } from "@/components/analytics/ConsolePanels";
 import {
   aggConsoleWindow,
@@ -57,7 +57,7 @@ export default async function AnalyticsPage({
     <div className="px-4 py-6 sm:p-8">
       <h1 className="text-xl font-semibold">지표 분석</h1>
       <p className="mt-1 mb-4 text-sm text-neutral-500">
-        GA4(BigQuery, 매일 수집) + AppsInToss 콘솔(온디맨드 수집) 일별 스냅샷 · 전일 자료 - 수집 지연 가능
+        GA4(BigQuery, 매일 수집) 일별 스냅샷 · 전일 자료 - 수집 지연 가능 · 앱인토스 지표는 {AIT_METRICS_ENDED_LABEL}로 과거 자료만 표시
       </p>
 
       {/* 앱 선택 탭 */}
@@ -328,7 +328,7 @@ async function Overview({ ga4Apps, consoleApps }: { ga4Apps: AppRef[]; consoleAp
           {/* 최근 7일 집계 비교(내가 보여준 앱 전체 비교표) */}
           <div>
             <div className="mb-2 text-sm font-semibold text-neutral-700">
-              AppsInToss 콘솔 지표 · 최근 7일 집계
+              앱인토스 콘솔 지표 · 마지막 7일 집계 · {AIT_METRICS_ENDED_LABEL}
             </div>
             <div className="overflow-x-auto rounded-lg border border-neutral-200 bg-white">
               <table className="w-full min-w-[640px] text-sm">
@@ -372,7 +372,7 @@ async function Overview({ ga4Apps, consoleApps }: { ga4Apps: AppRef[]; consoleAp
           {/* 최신 기준일 스냅샷 */}
           <div>
             <div className="mb-2 text-sm font-semibold text-neutral-700">
-              AppsInToss 콘솔 지표 · 최신 기준일
+              앱인토스 콘솔 지표 · 마지막 기준일 · {AIT_METRICS_ENDED_LABEL}
             </div>
             <div className="overflow-x-auto rounded-lg border border-neutral-200 bg-white">
               <table className="w-full min-w-[560px] text-sm">

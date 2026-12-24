@@ -1,4 +1,3 @@
-import { sumConsoleValues } from "@/lib/analytics/console-values";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import {
@@ -18,6 +17,7 @@ import {
   type HighlightData,
 } from "@/lib/core/metric-highlights";
 import { reportD1Retention } from "@/lib/report/retention";
+import { keepConsoleFacts, NO_CONSOLE } from "@/lib/report/ended-console";
 import {
   ORG_REPORT_SCHEMA_VERSION,
   parseOrgReportDocument,
@@ -45,7 +45,6 @@ type Ga4Summary = OrgReportDocument["summary"]["ga4"];
 type PlatformSplit = OrgReportDocument["platform"];
 type SegmentCell = OrgReportDocument["segments"]["game"];
 type AppEntry = OrgReportDocument["apps"][number];
-type ConsoleMeta = OrgReportDocument["consoleMeta"];
 
 /** 조립된 문서 → 발췌 스칼라(피커/목록 조회용). */
 function excerptOf(doc: OrgReportDocument) {
@@ -62,36 +61,9 @@ function excerptOf(doc: OrgReportDocument) {
   };
 }
 
-function buildConsoleMeta(data: HighlightData): ConsoleMeta {
-  const listings = data.consoleSeries.length + data.consoleMissing.length;
-  if (data.consoleSeries.length === 0) {
-    return {
-      refDate: null,
-      lagDays: null,
-      listings,
-      onRefDate: 0,
-      missing: data.consoleMissing,
-    };
-  }
-  const latestMs = Math.max(
-    ...data.consoleSeries.map((series) => series.rowsDesc[0].date.getTime()),
-  );
-  const consoleRefDate = dbDay(new Date(latestMs));
-  return {
-    refDate: consoleRefDate,
-    lagDays: metricDaysBetween(data.refDate, dbDay(new Date(latestMs))),
-    listings,
-    onRefDate: data.consoleSeries.filter(
-      (series) => dbDay(series.rowsDesc[0].date) === consoleRefDate,
-    ).length,
-    missing: data.consoleMissing,
-  };
-}
-
 /**
  * 적재된 재료 → 보고서 문서(순수 조립, DB/LLM/외부 호출 없음).
- * 수치 규칙은 Slack 하이라이트와 동일하다: GA4 합계는 기준일 스냅샷이 있는 앱만,
- * 콘솔 합계는 각 리스팅의 최신 스냅샷(지연은 lagDays 로 정직하게 기록).
+ * 수치 규칙은 Slack 하이라이트와 동일하다: GA4 합계는 기준일 스냅샷이 있는 앱만.
  */
 export function assembleOrgReportDocument(input: {
   data: HighlightData;
@@ -108,7 +80,6 @@ export function assembleOrgReportDocument(input: {
 }): OrgReportDocument {
   const { data } = input;
   const latestGa4 = data.ga4Series.map((series) => series.rowsDesc[0]);
-  const latestConsole = data.consoleSeries.map((series) => series.rowsDesc[0]).filter((row) => dbDay(row.date) === data.consoleRefDate);
   const previousDay = shiftMetricDay(data.refDate, -1);
   const prior = (series: HighlightData["ga4Series"][number]) => series.rowsDesc.find((row) => dbDay(row.date) === previousDay);
   const sum = <T>(rows: readonly T[], pick: (row: T) => number): number =>
@@ -149,11 +120,8 @@ export function assembleOrgReportDocument(input: {
 
   const segment = (type: "GAME" | "APP"): SegmentCell => {
     const ga4 = data.ga4Series.filter((series) => series.app.type === type);
-    const consoles = data.consoleSeries.filter(
-      (series) => series.app.type === type && dbDay(series.rowsDesc[0].date) === data.consoleRefDate,
-    );
     const slugs = new Set(
-      data.scopeApps ? data.scopeApps.filter((app) => app.type === type).map((app) => app.slug) : [...ga4, ...data.consoleSeries.filter((series) => series.app.type === type)].map((series) => series.app.slug),
+      data.scopeApps ? data.scopeApps.filter((app) => app.type === type).map((app) => app.slug) : ga4.map((series) => series.app.slug),
     );
     return {
       apps: slugs.size,
@@ -161,12 +129,12 @@ export function assembleOrgReportDocument(input: {
       dauPrev: ga4.length && ga4.every((series) => prior(series))
         ? sum(ga4, (series) => prior(series)!.dau)
         : null,
-      iaaKrw: sumConsoleValues(consoles.map((series) => series.rowsDesc[0].iaaEarningKrw)),
-      iapTrxKrw: sumConsoleValues(consoles.map((series) => series.rowsDesc[0].iapTrxAmountKrw)),
+      iaaKrw: null,
+      iapTrxKrw: null,
     };
   };
 
-  // 앱별 분해: GA4·콘솔 어느 한쪽이라도 있는 앱을 displayName 순으로 합친다.
+  // 앱별 분해: 보고 대상 앱을 displayName 순으로 싣는다.
   const entries = new Map<string, AppEntry>();
   const entryOf = (app: {
     slug: string;
@@ -202,22 +170,6 @@ export function assembleOrgReportDocument(input: {
       dauWeb: latest.dauWeb,
     };
   }
-  for (const series of data.consoleSeries) {
-    const latest = series.rowsDesc[0];
-    entryOf(series.app).listings.push({
-      miniAppId: series.miniAppId,
-      avgSessionSec:latest.avgSessionSec??null,
-      label: series.listingLabel,
-      date: dbDay(latest.date),
-      lagDays: metricDaysBetween(data.refDate, dbDay(latest.date)),
-      dau: latest.dau,
-      newUsers: latest.newUsers,
-      iaaKrw: latest.iaaEarningKrw,
-      iapTrxKrw: latest.iapTrxAmountKrw,
-      payingUsers: latest.payingUsers,
-    });
-  }
-
   for (const app of data.scopeApps ?? []) entryOf(app);
 
   return {
@@ -225,24 +177,14 @@ export function assembleOrgReportDocument(input: {
     refDate: data.refDate,
     generatedAt: input.generatedAt.toISOString(),
     origin: input.origin,
-    summary: {
-      ga4: ga4Summary,
-      console: {
-        iaaKrw: data.totals.console.iaaKrw,
-        iaaPrevKrw: data.totals.console.previousIaaKrw,
-        iapTrxKrw: data.totals.console.iapKrw,
-        iapSettlementKrw: sumConsoleValues(latestConsole.map((row) => row.iapSettlementKrw)),
-        payingUsers: sumConsoleValues(latestConsole.map((row) => row.payingUsers)),
-        listings: data.totals.console.listings,
-      },
-    },
+    summary: { ga4: ga4Summary, console: NO_CONSOLE.summary },
     platform,
     segments: { game: segment("GAME"), app: segment("APP") },
     apps: [...entries.values()].sort((a, b) =>
       a.displayName.localeCompare(b.displayName, "ko"),
     ),
     movements: data.movements.map(serializeMovement),
-    referrers: data.totals.referrers ?? [],
+    referrers: [],
     retention: reportD1Retention(
       data.refDate,
       data.ga4Series,
@@ -250,7 +192,7 @@ export function assembleOrgReportDocument(input: {
     ),
     narrative: input.narrative,
     costs: input.costs,
-    consoleMeta: buildConsoleMeta(data),
+    consoleMeta: NO_CONSOLE.meta,
     narrativeMeta: input.narrativeMeta ?? null,
     superseded: input.superseded ?? null,
     published: input.published ?? null,
@@ -291,7 +233,7 @@ export async function saveOrgReport(
 
 /**
  * 특정 날짜의 보고서를 원본에서 재계산한다. persist=true 면 스냅샷으로 저장(수동
- * 재발행/백필)하고, 아니면 조회 전용이다. 그 날짜에 GA4·콘솔 데이터가 전혀 없으면 null.
+ * 재발행/백필)하고, 아니면 조회 전용이다. 그 날짜에 GA4 데이터가 전혀 없으면 null.
  */
 export async function buildOrgReportForDate(
   refDate: string,
@@ -299,9 +241,11 @@ export async function buildOrgReportForDate(
 ): Promise<{ doc: OrgReportDocument; version: number | null } | null> {
   const now = options.now ?? new Date();
   const data = await collectHighlightData(now, refDate);
-  if (data.ga4Series.length === 0 && data.consoleSeries.length === 0)
-    return null;
-  const doc = assembleOrgReportDocument({
+  if (data.ga4Series.length === 0) return null;
+  const stored = parseOrgReportDocument(
+    (await prisma.orgReportDaily.findUnique({ where: { date: toDbDay(refDate) } }))?.report,
+  );
+  const recomputed = assembleOrgReportDocument({
     data,
     // 재계산은 결정적 수치만 — LLM 해설과 비용(월누적 실시간 조회)은 과거 복원이 불가하다.
     narrative: null,
@@ -309,6 +253,7 @@ export async function buildOrgReportForDate(
     origin: "recomputed",
     generatedAt: now,
   });
+  const doc = stored ? keepConsoleFacts(stored, recomputed) : recomputed;
   if (!options.persist) return { doc, version: null };
   const { version } = await saveOrgReport(doc);
   return { doc, version };
@@ -408,7 +353,7 @@ export interface OrgTrendPoint {
   dauAndroid: number | null;
   dauIos: number | null;
   dauWeb: number | null;
-  /** 콘솔 DAU 합. 그 날 전 리스팅이 null(미집계)이면 null — 허수 0 을 만들지 않는다. */
+  /** 앱인토스 수집 종료(2026-12-24) 전 발행본에만 값이 있다. */
   consoleDau: number | null;
   consoleIaaKrw: number | null;
   consoleIapTrxKrw: number | null;
@@ -423,12 +368,6 @@ export interface TrendGa4Sums {
   dauWeb: number | null;
 }
 
-export interface TrendConsoleSums {
-  dau: number | null;
-  iaaEarningKrw: number | null;
-  iapTrxAmountKrw: number | null;
-}
-
 /**
  * 일별 합산 값을 endDate(포함) 기준 과거 days 일의 날짜 격자로 정렬한다(순수).
  * 수집이 없는 날은 null 로 남겨 차트가 선을 끊게 한다 — 0 으로 채우면 없던 날에도
@@ -438,7 +377,6 @@ export function alignTrendGrid(
   endDate: string,
   days: number,
   ga4ByDate: ReadonlyMap<string, TrendGa4Sums>,
-  consoleByDate: ReadonlyMap<string, TrendConsoleSums>,
   /**
    * 날짜별 GA4 관측/기대 수. 일부 앱만 수집된 날의 합계는 낮은 값이 아니라 "모르는
    * 값"이다. 그 날을 그대로 그리면 한 앱이 빠진 날이 포트폴리오 급감으로 보인다 —
@@ -453,7 +391,6 @@ export function alignTrendGrid(
     const coverage = ga4CoverageByDate?.get(key);
     const partial = coverage != null && coverage.observed < coverage.expected;
     const ga4 = partial ? undefined : ga4ByDate.get(key);
-    const console_ = consoleByDate.get(key);
     return {
       date: key,
       ga4Dau: ga4?.dau ?? null,
@@ -462,9 +399,9 @@ export function alignTrendGrid(
       dauAndroid: ga4?.dauAndroid ?? null,
       dauIos: ga4?.dauIos ?? null,
       dauWeb: ga4?.dauWeb ?? null,
-      consoleDau: console_?.dau ?? null,
-      consoleIaaKrw: console_?.iaaEarningKrw ?? null,
-      consoleIapTrxKrw: console_?.iapTrxAmountKrw ?? null,
+      consoleDau: null,
+      consoleIaaKrw: null,
+      consoleIapTrxKrw: null,
     };
   });
 }
@@ -472,7 +409,7 @@ export function alignTrendGrid(
 /**
  * 추이 그래프용 Org 합산 시계열. endDate(포함)부터 과거 days 일을 날짜 격자로 정렬해
  * 수집이 없는 날은 null 로 남긴다(차트가 선을 끊는다). 원본 테이블을 읽으므로 GA4
- * 재집계·콘솔 늦은 push 가 반영된 최신 확정치다.
+ * 재집계가 반영된 최신 확정치다.
  *
  * 일부 앱만 수집된 날도 null 이다. 그 날의 합계는 낮은 값이 아니라 모르는 값이고,
  * 그대로 그리면 한 앱이 빠진 날이 포트폴리오 급감으로 보인다.
@@ -484,8 +421,7 @@ export async function orgTrendSeries(
 ): Promise<OrgTrendPoint[]> {
   const end = toDbDay(endDate);
   const range = { gte: toDbDay(metricDayWindow(endDate, days)[0]), lte: end };
-  const [ga4Rows, consoleRows] = await Promise.all([
-    db.appMetricDaily.groupBy({
+  const ga4Rows = await db.appMetricDaily.groupBy({
       by: ["date"],
       where: { date: range, app: visibleAppWhere },
       _sum: {
@@ -496,18 +432,11 @@ export async function orgTrendSeries(
         dauIos: true,
         dauWeb: true,
       },
-    }),
-    db.appConsoleMetricDaily.groupBy({
-      by: ["date"],
-      where: { date: range, app: visibleAppWhere },
-      _sum: { dau: true, iaaEarningKrw: true, iapTrxAmountKrw: true },
-    }),
-  ]);
+    });
   return alignTrendGrid(
     endDate,
     days,
     new Map(ga4Rows.map((row) => [dbDay(row.date), row._sum])),
-    new Map(consoleRows.map((row) => [dbDay(row.date), row._sum])),
     await ga4CoverageByDay(metricDayWindow(endDate, days), db),
   );
 }
@@ -567,7 +496,7 @@ export async function recomputeOrgReports(
     Object.assign(data, {
       contextFacts: (await dailyReportContext(data.refDate)).contextFacts,
     });
-    if (data.ga4Series.length === 0 && data.consoleSeries.length === 0) {
+    if (data.ga4Series.length === 0) {
       result.skippedEmpty.push(day);
       continue;
     }
@@ -586,7 +515,7 @@ export async function recomputeOrgReports(
           }
         : null,
     });
-    await saveOrgReport(doc);
+    await saveOrgReport(previous ? keepConsoleFacts(previous, doc) : doc);
     result.recomputed.push(day);
   }
   return result;

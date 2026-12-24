@@ -12,8 +12,6 @@ import { INTERNAL_SIGNAL_KINDS } from "@/lib/notifications/report-policy";
 import { lastCompletedWeekEnd, shiftMetricDay } from "@/lib/analytics/metric-day";
 import { publishSignal, processNextInsight, insightNotificationKey } from "@/lib/insights/service";
 import { fallbackInsight } from "@/lib/insights/contract";
-import { ingestAndVerifyConsolePush } from "@/lib/analytics/console-sync/push";
-import { AIT_LISTINGS } from "@/lib/analytics/ait-apps";
 import { drainNotifications } from "@/lib/notifications/outbox";
 
 async function collectGa4Fixture(appId: string) {
@@ -42,7 +40,7 @@ async function main() {
   const now = new Date("2026-11-04T01:00:00Z");
   const legacy = await publishSignal({dedupeKey:`qa-old-${Date.now()}`,kind:"metric-change",title:"이전 대기 신호",facts:[{id:"old",label:"격리",value:"1명",source:"QA"}],sourceRefs:[],observedAt:now});
   const ga4 = await beginCollection("ga4", "window:2026-11-02:2026-11-03");
-  const snapshot = metricCollectionSnapshot("ga4", "2026-11-03", "partial", [
+  const snapshot = metricCollectionSnapshot("2026-11-03", "partial", [
     {key:"ga4-a",label:"격리 앱",day:"2026-11-02",metrics:{dau:{label:"활성 사용자",value:10,unit:"명"}}},
     {key:"ga4-a",label:"격리 앱",day:"2026-11-03",metrics:{dau:{label:"활성 사용자",value:20,unit:"명"}}},
   ]);
@@ -66,13 +64,6 @@ async function main() {
   assert.equal(posts,1);
   assert.equal(await processNextInsight("insights:qa-filter",undefined,METRIC_COLLECTION_KIND),false);
 
-  const listing=AIT_LISTINGS[0];
-  const app=await prisma.app.upsert({where:{slug:listing.appSlug},create:{slug:listing.appSlug,displayName:"콘솔 격리 앱",repoFullName:`qa/${listing.appSlug}`,type:"APP",engine:"RN",marketTargets:["ait"],aitMiniAppId:listing.miniAppId,aitWorkspaceId:38345},update:{}});
-  const pushed=await ingestAndVerifyConsolePush({apps:[{slug:listing.appSlug,miniAppId:listing.miniAppId,days:[{date:"2026-11-03",dau:0,newUsers:0,avgSessionSec:0,iaaImpressions:0,iaaEarningKrw:0,iapTrxAmountKrw:0,payingUsers:0}]}]},now);
-  assert.equal(pushed.verification.verified,1);
-  assert.equal((await prisma.appConsoleMetricDaily.findUniqueOrThrow({where:{appId_miniAppId_date:{appId:app.id,miniAppId:listing.miniAppId,date:new Date("2026-11-03")}}})).dau,0);
-  assert.equal(await reconcileMetricCollectionInsights(),1);
-  assert.equal(await processNextInsight("insights:qa-manual",async facts=>({content:fallbackInsight(facts),fallback:false,errorCode:null}),METRIC_COLLECTION_KIND),true);
   const ga4App=await prisma.app.create({data:{slug:`ga4-source-${Date.now()}`,displayName:"GA4 실제 저장 검수",repoFullName:`qa/ga4-${Date.now()}`,type:"APP",engine:"RN",marketTargets:["web"],firebaseProject:"qa-fixture",ga4Dataset:"analytics_123456"}});
   const collected=await collectGa4Fixture(ga4App.id);
   const collectedRun=await prisma.sourceCollectionRun.findUniqueOrThrow({where:{id:collected.runId}});
@@ -105,6 +96,6 @@ async function main() {
   assert.equal((await doc(legacy.id)).status,"PENDING");
   // 다른 요일에 다시 실행해도 같은 주의 신호로 합쳐진다.
   assert.equal((await prisma.operationalSignal.findUniqueOrThrow({where:{id:current.signalId}})).dedupeKey,`weekly:${weekEnd}`);
-  console.log(JSON.stringify({status:"passed",checks:["durable-completion","concurrent-reconcile","frozen-facts","old-queue-filter","provider-fallback","delivery-receipt","manual-push","observed-zero","ga4-provider-to-storage-to-insight","weekly-current-only","legacy-internal-drain"]}));
+  console.log(JSON.stringify({status:"passed",checks:["durable-completion","concurrent-reconcile","frozen-facts","old-queue-filter","provider-fallback","delivery-receipt","ga4-provider-to-storage-to-insight","weekly-current-only","legacy-internal-drain"]}));
 }
 main().catch(error=>{console.error(error);process.exitCode=1;}).finally(()=>prisma.$disconnect());

@@ -4,6 +4,7 @@ import { getOrgReport } from "@/lib/core/org-report";
 import { parseMetricDay } from "@/lib/analytics/metric-day";
 import { findVisibleApp, type SlackQueryResult } from "./queries";
 import { env } from "@/lib/env";
+import { AIT_METRICS_ENDED_LABEL } from "@/lib/analytics/ait-apps";
 const base = () => env.optional("AUTH_URL") || "https://backoffice.vzyx.xyz";
 export async function insightCommandQuery(
   name: string,
@@ -17,9 +18,10 @@ export async function insightCommandQuery(
       return { content: "기준일은 YYYY-MM-DD 형식의 실제 날짜여야 합니다." };
     const view = await getOrgReport(date || undefined);
     if (!view) return { content: "해당 날짜의 수집된 보고서가 없습니다." };
-    const doc = view.doc;
+    const doc = view.doc, console_ = doc.summary.console;
+    const consoleLine = console_.listings ? `- 앱인토스 광고 추정 ${won(console_.iaaKrw)} · 결제 거래액 ${won(console_.iapTrxKrw)} · 기준 ${doc.consoleMeta.refDate ?? "미상"} · ${AIT_METRICS_ENDED_LABEL}\n` : "";
     return {
-      content: `**종합 지표 ${doc.refDate} · ${view.version ? `발행 v${view.version}` : "현재 원본 재계산"}**\n- 앱별 활성 합계 ${doc.summary.ga4.dau}명 · ${doc.summary.ga4.apps}개 앱 · 중복 사용자 포함\n- ${doc.summary.console.listings ? `광고 추정 ${won(doc.summary.console.iaaKrw)} · 결제 거래액 ${won(doc.summary.console.iapTrxKrw)}` : "콘솔 수익 미수집"}\n- 콘솔 기준 ${doc.consoleMeta.refDate ?? "수집 없음"} · 지연 ${doc.consoleMeta.lagDays ?? "미상"}일\n${doc.narrative ?? "- 분석 자료 없음"}\n${base()}/?date=${doc.refDate}`,
+      content: `**종합 지표 ${doc.refDate} · ${view.version ? `발행 v${view.version}` : "현재 원본 재계산"}**\n- 앱별 활성 합계 ${doc.summary.ga4.dau}명 · ${doc.summary.ga4.apps}개 앱 · 중복 사용자 포함\n${consoleLine}${doc.narrative ?? "- 분석 자료 없음"}\n${base()}/?date=${doc.refDate}`,
     };
   }
   if (name === "health") {

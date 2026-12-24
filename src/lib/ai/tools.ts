@@ -1,5 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { asStringArray } from "@/lib/format";
+import { AIT_METRICS_ENDED_LABEL, AIT_METRICS_ENDED_ON } from "@/lib/analytics/ait-apps";
+import { shiftMetricDay, toDbDay } from "@/lib/analytics/metric-day";
 import { hasApproval } from "@/lib/domain/labels";
 import { STAGE_KO } from "@/lib/domain/lifecycle";
 import { approvalIssueWhere, visibleAppWhere, visibleIssueWhere } from "@/lib/domain/app-visibility";
@@ -54,7 +56,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "console_metrics",
     description:
-      "앱의 AppsInToss 콘솔 일별 지표(DAU·세션·광고 수익·인앱결제). 인자 slug(필수), days(선택, 기본 7, 최대 28).",
+      `앱인토스 콘솔의 과거 일별 지표(DAU·세션·광고 수익·인앱결제). ${AIT_METRICS_ENDED_LABEL}라 이후 값은 없다. 인자 slug(필수), days(선택, 종료일 이전 일수, 기본 7, 최대 28).`,
   },
   {
     name: "list_releases",
@@ -280,12 +282,12 @@ export async function runTool(name: string, args: Args = {}): Promise<string> {
       });
       if (!app) return `'${slug}' 앱 없음`;
       const rows = await prisma.appConsoleMetricDaily.findMany({
-        where: { appId: app.id, date: { gte: new Date(Date.now() - days * DAY_MS) } },
+        where: { appId: app.id, date: { gte: toDbDay(shiftMetricDay(AIT_METRICS_ENDED_ON, -days)) } },
         orderBy: [{ date: "asc" }, { miniAppId: "asc" }],
         take: days * 4,
       });
-      if (rows.length === 0) return `${app.displayName}: 콘솔 지표 없음(미등록 또는 미수집)`;
-      return rows
+      if (rows.length === 0) return `${app.displayName}: 저장된 앱인토스 지표 없음 · ${AIT_METRICS_ENDED_LABEL}`;
+      return [`앱인토스 ${AIT_METRICS_ENDED_LABEL}`, ...rows
         .map((r) => {
           const dau = r.dau == null ? "미집계" : String(r.dau);
           const parts = [
@@ -296,7 +298,7 @@ export async function runTool(name: string, args: Args = {}): Promise<string> {
             parts.push(`IAP ${Math.round(r.iapTrxAmountKrw).toLocaleString()}원`);
           if (r.avgSessionSec != null) parts.push(`세션 ${Math.round(r.avgSessionSec)}초`);
           return `- ${dateStr(r.date)} [${r.miniAppId}]: ${parts.join(" · ")}`;
-        })
+        })]
         .join("\n");
     }
     case "list_releases": {

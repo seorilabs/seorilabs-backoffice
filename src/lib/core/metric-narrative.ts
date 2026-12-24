@@ -4,7 +4,6 @@ import { generateInsight } from "@/lib/insights/generate";
 import { renderInsight, type Evidence } from "@/lib/insights/contract";
 import { dbDay, metricDaysBetween } from "@/lib/analytics/metric-day";
 import type {
-  ConsoleListingSeries,
   Ga4AppGap,
   Ga4AppSeries,
   Movement,
@@ -18,7 +17,7 @@ import type {
 // 환각이 리포트의 숫자를 오염시킬 수 없고, 실패하면 해설만 빠진다.
 
 const MAX_MOVEMENTS = 8;
-/** 수집 상태 줄에 이름을 적는 앱·리스팅 최대 수. 나머지는 건수로만 넘긴다. */
+/** 수집 상태 줄에 이름을 적는 앱 최대 수. 나머지는 건수로만 넘긴다. */
 const MAX_NAMED_GAPS = 6;
 
 /**
@@ -47,40 +46,6 @@ function ga4CoverageLines(
   return lines;
 }
 
-/** 콘솔은 cron 이 아니라 온디맨드 push 라 리스팅마다 기준일이 다르다. */
-function consoleCoverageLines(
-  refDate: string,
-  series: readonly ConsoleListingSeries[],
-  missing: readonly string[],
-): string[] {
-  const listings = series.length + missing.length;
-  if (series.length === 0) {
-    return [`콘솔 스냅샷: ${listings}개 리스팅 모두 수집 없음`];
-  }
-  const latestMs = Math.max(
-    ...series.map((one) => one.rowsDesc[0].date.getTime()),
-  );
-  const consoleRefDate = dbDay(new Date(latestMs));
-  const onRef = series.filter(
-    (one) => dbDay(one.rowsDesc[0].date) === consoleRefDate,
-  ).length;
-  const lines = [
-    `콘솔 최신 스냅샷 기준일 ${consoleRefDate}` +
-      ` · 보고서 기준일과 ${metricDaysBetween(refDate, dbDay(new Date(latestMs)))}일 차이` +
-      ` · 그 기준일 스냅샷 보유 ${onRef}/${listings}개 리스팅`,
-  ];
-  if (missing.length > 0) {
-    const named = missing.slice(0, MAX_NAMED_GAPS);
-    lines.push(
-      `콘솔 수집이 한 번도 없는 리스팅 ${missing.length}개: ${named.join(", ")}` +
-        (missing.length > named.length
-          ? ` 외 ${missing.length - named.length}개`
-          : ""),
-    );
-  }
-  return lines;
-}
-
 export interface NarrativeInput {
   contextFacts?: Evidence[];
   refDate: string;
@@ -89,8 +54,6 @@ export interface NarrativeInput {
   /** 주면 수집 공백(지연·미수집)을 사실에 함께 넘긴다. */
   ga4Series?: readonly Ga4AppSeries[];
   ga4Gaps?: readonly Ga4AppGap[];
-  consoleSeries?: readonly ConsoleListingSeries[];
-  consoleMissing?: readonly string[];
 }
 
 /** 해설이 참고할 수 있는 사실만 담은 요약. 원본 스냅샷은 넘기지 않는다. */
@@ -98,7 +61,6 @@ export function narrativeFacts(input: NarrativeInput): string {
   const lines = [
     `기준일: ${input.refDate} (D-1)`,
     `GA4 DAU 합계 ${input.totals.ga4Dau.latest}명 (전일 ${input.totals.ga4Dau.previous ?? "미상"}) · 대상 ${input.totals.ga4Dau.apps}개 앱`,
-    `콘솔 광고 수익 ${input.totals.console.iaaKrw == null ? "미확인" : `${Math.round(input.totals.console.iaaKrw)}원`} · 결제 ${input.totals.console.iapKrw == null ? "미확인" : `${Math.round(input.totals.console.iapKrw)}원`} · 대상 ${input.totals.console.listings}개 리스팅`,
   ];
   if (input.ga4Series) {
     lines.push(
@@ -110,15 +72,6 @@ export function narrativeFacts(input: NarrativeInput): string {
         input.ga4Gaps ?? [],
       ),
     );
-    if (input.consoleSeries) {
-      lines.push(
-        ...consoleCoverageLines(
-          input.refDate,
-          input.consoleSeries,
-          input.consoleMissing ?? [],
-        ),
-      );
-    }
   }
   const judged = input.movements.filter(
     (m) => m.verdict === "highlight" || m.verdict === "lowlight",
