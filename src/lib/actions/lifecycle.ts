@@ -4,28 +4,21 @@ import { revalidatePath } from "next/cache";
 import type { Lifecycle, AppStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { recordTransition } from "@/lib/sync/transition";
-import { requireSession } from "@/lib/auth-helpers";
 import { setAppStatusCore } from "@/lib/core/app-status";
-import { HIDDEN_APP_ERROR, visibleAppWhere } from "@/lib/domain/app-visibility";
+import { requireAppWriteAccess } from "@/lib/platform/access";
 
 // 보드에서 수동 라이프사이클 전이.
 export async function transitionApp(
   appId: string,
   to: Lifecycle,
 ): Promise<{ ok: boolean }> {
-  const session = await requireSession();
-  const login = session.user.login ?? null;
-  const app = await prisma.app.findFirst({
-    where: { id: appId, ...visibleAppWhere },
-    select: { id: true },
-  });
-  if (!app) throw new Error(HIDDEN_APP_ERROR);
+  const actor = await requireAppWriteAccess(appId);
 
   const changed = await recordTransition({
-    appId,
+    appId: actor.appId,
     to,
     source: "BACKOFFICE",
-    actorLogin: login,
+    actorLogin: actor.login,
     reason: "수동 전이(보드)",
     signalRef: "manual",
   });
@@ -33,10 +26,10 @@ export async function transitionApp(
   if (changed) {
     await prisma.auditLog.create({
       data: {
-        actorLogin: login,
+        actorLogin: actor.login,
         action: "stage.transition",
         entityType: "App",
-        entityId: appId,
+        entityId: actor.appId,
         payload: { to },
       },
     });
@@ -45,7 +38,7 @@ export async function transitionApp(
 
   revalidatePath("/board");
   revalidatePath("/");
-  revalidatePath(`/apps/${appId}`);
+  revalidatePath(`/apps/${actor.appId}`);
   return { ok: changed };
 }
 
@@ -54,15 +47,15 @@ export async function setAppStatus(
   appId: string,
   status: AppStatus,
 ): Promise<{ ok: boolean }> {
-  const session = await requireSession();
+  const actor = await requireAppWriteAccess(appId);
   const r = await setAppStatusCore({
-    idOrSlug: appId,
+    idOrSlug: actor.appId,
     status,
-    actorLogin: session.user.login ?? null,
+    actorLogin: actor.login,
   });
   revalidatePath("/");
   revalidatePath("/board");
   revalidatePath("/releases");
-  revalidatePath(`/apps/${appId}`);
+  revalidatePath(`/apps/${actor.appId}`);
   return { ok: Boolean(r) };
 }

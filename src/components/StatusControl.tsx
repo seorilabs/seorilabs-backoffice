@@ -1,6 +1,6 @@
 "use client";
 
-import { useTransition } from "react";
+import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { AppStatus } from "@prisma/client";
 import { setAppStatus } from "@/lib/actions/lifecycle";
@@ -20,14 +20,20 @@ const NEXT: Record<WritableStatus, Array<{ to: WritableStatus; label: string; to
 
 export function StatusControl({ appId, status }: { appId: string; status: AppStatus }) {
   const [pending, startTransition] = useTransition();
+  const [error, setError] = useState<string | null>(null);
   const router = useRouter();
 
   if (isDisabledAppStatus(status)) return null;
 
   function change(to: WritableStatus) {
+    setError(null);
     startTransition(async () => {
-      await setAppStatus(appId, to);
-      router.refresh();
+      try {
+        await setAppStatus(appId, to);
+        router.refresh();
+      } catch {
+        setError("운영 상태를 바꾸지 못했습니다. 이 앱의 운영 권한이 있는지 확인해 주세요.");
+      }
     });
   }
 
@@ -52,6 +58,7 @@ export function StatusControl({ appId, status }: { appId: string; status: AppSta
         </button>
       ))}
       </div>
+      {error && <p role="alert" className="text-xs text-red-700">{error}</p>}
     </div>
   );
 }

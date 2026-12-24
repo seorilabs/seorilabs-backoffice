@@ -90,6 +90,10 @@ export function PlanForm({
           verification: form.verification || undefined,
           labels,
         });
+        if (!r.ok) {
+          setError(`${r.error} 이슈는 등록하지 않았습니다.`);
+          return;
+        }
         setResult(r);
         set("title", "");
         set("summary", "");

@@ -74,6 +74,23 @@ export function assertPlatformWriteAccess(
 }
 
 /**
+ * 서버 동작의 인자는 실행 시점에 타입이 보장되지 않는다. 조회 조건 객체가 그대로 DB 조회에 들어가면
+ * 권한을 확인한 앱과 뒤에서 바꾸는 앱이 달라질 수 있어, 문자열이 아니면 조회하지 않는다.
+ */
+function assertAppIdentifier(value: unknown): asserts value is string {
+  if (typeof value !== "string" || value === "") {
+    throw new PlatformAccessError("앱을 찾을 수 없습니다.");
+  }
+}
+
+/** 앱 하나가 아니라 조직 전체에 영향을 주는 동작은 ADMIN만 수행한다. */
+export function assertAdminAccess(subject: PlatformAccessSubject): void {
+  if (!subject.allowlisted || subject.role !== "ADMIN") {
+    throw new PlatformAccessError("관리자만 실행할 수 있습니다.");
+  }
+}
+
+/**
  * 큐 row를 권한 증명으로 믿지 않는다. worker가 현재 DB 상태와 다시 결합할 때
  * 사용하는 순수 판정 함수다. 직접 row 삽입, 권한 회수 뒤 실행, app 바꿔치기를
  * 막지만 DB 자체의 무결성이 깨진 상황까지 보안 경계로 주장하지 않는다.
@@ -153,6 +170,13 @@ export async function requirePlatformReadAccess(): Promise<PlatformActor> {
   return { userId: user.userId, login: user.login, role: user.role };
 }
 
+/** 조직 전체 동작 직전에 현재 DB의 allowlist와 ADMIN 역할을 다시 확인한다. */
+export async function requireAdminAccess(): Promise<PlatformActor> {
+  const user = await currentPlatformUser();
+  assertAdminAccess(user);
+  return { userId: user.userId, login: user.login, role: user.role };
+}
+
 /**
  * 플랫폼 write는 DB 앱 레지스트리와 AppOwner를 함께 확인한다.
  * ADMIN도 존재하지 않는 앱을 대상으로 원장 작업을 만들 수 없다.
@@ -160,6 +184,7 @@ export async function requirePlatformReadAccess(): Promise<PlatformActor> {
 export async function requirePlatformWriteAccess(
   appSlug: string,
 ): Promise<PlatformWriteActor> {
+  assertAppIdentifier(appSlug);
   const user = await currentPlatformUser();
   const { prisma } = await import("@/lib/prisma");
   const app = await prisma.app.findFirst({
@@ -287,8 +312,9 @@ async function revalidateQueuedPlatformAccess(input: {
   });
 }
 
-/** 앱 개선 초안은 운영 서비스 write와 달리 PAUSED에서도 허용한다. 동일 DB role·owner 검증을 사용한다. */
+/** 앱 개선 초안과 운영 중지·재개는 운영 서비스 write와 달리 PAUSED에서도 허용한다. 동일 DB role·owner 검증을 사용한다. */
 export async function requireAppWriteAccess(appId: string): Promise<PlatformActor & { appId: string }> {
+  assertAppIdentifier(appId);
   const user = await currentPlatformUser();
   const { prisma } = await import("@/lib/prisma");
   const app = await prisma.app.findFirst({
