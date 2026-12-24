@@ -454,6 +454,23 @@ export function PlatformIapManagement({
     });
   }
 
+  /** 환불 패널이 끝을 확인한 결정을 이 화면의 진행 상태에서도 끝낸다. */
+  function settleRefundReview({ requestId, succeeded, summary }: { requestId: string; succeeded: boolean; summary: string }) {
+    const nextRecovery = clearRecoveryReference(requestId);
+    setWriteOperation({
+      state: succeeded ? "success" : "error",
+      actionLabel: operationLabel("platform.iap.decide-refund-review"),
+      summary,
+      requestId,
+    });
+    if (nextRecovery) {
+      activateRecoveryReference(
+        nextRecovery,
+        `${summary} 다른 탭에 남은 결과 미확인 request ID를 이어서 확인해야 합니다.`,
+      );
+    }
+  }
+
   async function pollWrite(
     app: string,
     requestId: string,
@@ -1202,6 +1219,8 @@ export function PlatformIapManagement({
           failedCount={snapshot.health.failedRefundReviewCount}
           writeAccessError={writeAccessError}
           onBusyChange={setRefundReviewBusy}
+          onSettled={settleRefundReview}
+          onBlocked={activateBlockingReference}
         />
       )}
 

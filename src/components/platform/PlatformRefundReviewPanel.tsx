@@ -21,6 +21,7 @@ import {
   listPlatformRecoveryReferences,
   removePlatformRecoveryReference,
   savePlatformRecoveryReference,
+  type PlatformBlockingReference,
 } from "@/lib/platform/recovery";
 
 import type { PlatformWritableApp } from "./PlatformIapManagement";
@@ -36,6 +37,10 @@ interface Props {
   failedCount?: number;
   writeAccessError?: string | null;
   onBusyChange?: (busy: boolean) => void;
+  /** 결정이 성공이나 실패로 끝났다. 결제 관리 화면도 이 요청을 끝난 것으로 바꿔야 다음 작업을 할 수 있다. */
+  onSettled?: (result: { requestId: string; succeeded: boolean; summary: string }) => void;
+  /** 먼저 끝내야 할 다른 요청이 있어 등록하지 못했다. */
+  onBlocked?: (reference: PlatformBlockingReference) => void;
 }
 
 function delay(ms: number): Promise<void> {
@@ -74,6 +79,8 @@ export function PlatformRefundReviewPanel({
   failedCount = 0,
   writeAccessError = null,
   onBusyChange,
+  onSettled,
+  onBlocked,
 }: Props) {
   const [appSlug, setAppSlug] = useState(apps[0]?.slug ?? "");
   const [reviews, setReviews] = useState<PlatformRefundReview[]>([]);
@@ -174,8 +181,13 @@ export function PlatformRefundReviewPanel({
         );
         return;
       }
-      if (status.conclusion === "success") {
-        setMessage(status.result?.summary ?? "환불 검토 결정을 확정했습니다.");
+      const succeeded = status.conclusion === "success";
+      const summary = succeeded
+        ? status.result?.summary ?? "환불 검토 결정을 확정했습니다."
+        : status.resultError ?? "환불 검토 결정 실행에 실패했습니다.";
+      setMessage(summary);
+      onSettled?.({ requestId, succeeded, summary });
+      if (succeeded) {
         setSelected(null);
         setPreference("");
         setSampleProvided("");
@@ -184,8 +196,6 @@ export function PlatformRefundReviewPanel({
         setEnvironmentConfirmed(false);
         setConfirmation("");
         await load();
-      } else {
-        setMessage(status.resultError ?? "환불 검토 결정 실행에 실패했습니다.");
       }
       onBusyChange?.(false);
       return;
@@ -253,9 +263,13 @@ export function PlatformRefundReviewPanel({
             window.localStorage,
             result.blockingReference,
           );
+          onBlocked?.(result.blockingReference);
+          setMessage(result.error ?? "먼저 끝내야 할 플랫폼 요청이 있어 등록하지 않았습니다.");
+          onBusyChange?.(false);
+          return;
         }
         const status = await getPlatformOperationStatusAction(appSlug, requestId);
-        if (status.ok && !status.found && !result.blockingReference) {
+        if (status.ok && !status.found) {
           removePlatformRecoveryReference(window.localStorage, requestId);
           setMessage(result.error ?? "환불 검토 요청을 등록하지 못했습니다.");
           onBusyChange?.(false);

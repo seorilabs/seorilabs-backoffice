@@ -94,7 +94,7 @@ export function platformBlockingRecoveryView(
       retryRequest: platformRecoveryRetryRequest(reference),
       writeState: "submitting",
       summary:
-        "다른 브라우저 또는 탭에서 시작한 플랫폼 요청이 처리 중입니다. 동일 request ID 상태를 확인하세요.",
+        "아직 끝나지 않은 플랫폼 요청이 있습니다. 다른 브라우저나 탭에서 시작했을 수 있으니 동일 request ID 상태를 확인하세요.",
     };
   }
   return {

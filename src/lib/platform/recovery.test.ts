@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import test from "node:test";
 
 import type { EnqueuePlatformOperationResult } from "@/lib/actions/platform-ops";
@@ -215,4 +217,17 @@ test("이 화면에서 끝을 확인한 요청은 늦게 도착한 서버 목록
   const stale = [reference("settled"), reference("other")];
   assert.deepEqual(unsettledBlockingReferences(stale, new Set(["settled"])).map((row) => row.requestId), ["other"]);
   assert.deepEqual(unsettledBlockingReferences(stale, new Set()), stale);
+});
+
+test("환불 패널은 요청의 끝과 막은 요청을 결제 관리 화면에 알린다", () => {
+  const read = (name: string) =>
+    readFileSync(join(process.cwd(), "src/components/platform", name), "utf8");
+  const panel = read("PlatformRefundReviewPanel.tsx");
+  const parent = read("PlatformIapManagement.tsx");
+  // 패널이 끝을 확인해도 부모가 모르면 "처리 중"이 남아 다음 지급을 막는다.
+  const poll = panel.slice(panel.indexOf("async function poll("), panel.indexOf("async function submit("));
+  assert.ok(poll.indexOf("removePlatformRecoveryReference(") < poll.indexOf("onSettled?.("));
+  assert.match(panel, /onBlocked\?\.\(result\.blockingReference\)/);
+  assert.match(parent, /onSettled=\{settleRefundReview\}/);
+  assert.match(parent, /onBlocked=\{activateBlockingReference\}/);
 });
