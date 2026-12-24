@@ -8,7 +8,7 @@ metadata:
     app.kubernetes.io/name: backoffice
     app.kubernetes.io/component: extended-metrics-collector
 spec:
-  schedule: "0 1 * * *" # 10:00 한국 시간
+  schedule: "0 1,23 * * *" # 08:00(9시 수익 보고), 10:00(11시 지표 보고) 한국 시간
   concurrencyPolicy: Forbid
   startingDeadlineSeconds: 900
   successfulJobsHistoryLimit: 2

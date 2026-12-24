@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
-from install_launchd import previous_install, replace_agent, LABEL, FILES
+from install_launchd import previous_install, replace_agent, LABEL, FILES, SCHEDULE
 
 
 class InstallTests(unittest.TestCase):
@@ -34,6 +34,11 @@ class InstallTests(unittest.TestCase):
             document = {'Label': LABEL, 'WorkingDirectory': str(old), 'ProgramArguments': [str(home / '.local/share/seorilabs/playwright/venv/bin/python'), str(old / 'collect.py')], 'StartCalendarInterval': {'Hour': 9, 'Minute': 0}, 'EnvironmentVariables': {'TZ': 'Asia/Seoul'}}
             plist.write_bytes(plistlib.dumps(document))
             self.assertEqual(previous_install(home, plist, sha)[1], document)
+            moved = {**document, 'StartCalendarInterval': SCHEDULE}
+            plist.write_bytes(plistlib.dumps(moved))
+            self.assertEqual(previous_install(home, plist, sha)[1], moved)
+            plist.write_bytes(plistlib.dumps({**document, 'StartCalendarInterval': {'Hour': 7, 'Minute': 0}}))
+            with self.assertRaises(RuntimeError): previous_install(home, plist, sha)
             retried = {**document, 'ProgramArguments': [*document['ProgramArguments'], '--retry']}
             plist.write_bytes(plistlib.dumps(retried))
             self.assertEqual(previous_install(home, plist, sha)[1], retried)

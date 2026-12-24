@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "level": "L1",
+  "baseline": "a00febfed16983b92d6f43dbf86e0e176d032ae7",
+  "changedFeatures": [
+    "metric-report-highlights-finance-liveops",
+    "book-sales-collection",
+    "app-and-market-metrics",
+    "collection-health",
+    "ait-console-pod-collection"
+  ],
+  "environments": ["dev"],
+  "redesign": false,
+  "foundationRerun": false,
+  "floorOverrides": [],
+  "release": { "markets": ["service"], "until": "public" }
+}

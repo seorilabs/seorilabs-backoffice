@@ -3,7 +3,7 @@ import sharp from "sharp";
 import { rankSlackSvg,rankReportText,type RankReport } from "@/lib/market/rank-report";
 import { getOrgReport } from "@/lib/core/org-report";
 import { dailyReportImage } from "@/lib/report/daily-publication";
-import { renderDailyEdition,renderFinancialEdition } from "@/lib/report/daily-presentation";
+import { renderDailyEdition } from "@/lib/report/daily-presentation";
 import { prisma } from "@/lib/prisma";
 import { operationalInterestCard,type OperationalEventInput } from "@/lib/platform/operational-events";
 const directory=process.env.QA_IMAGE_DIR;if(!directory)throw Error("QA_IMAGE_DIR required");
@@ -16,7 +16,7 @@ async function main(){
  }
  const stored=await getOrgReport("2026-08-31",new Date(),1);if(!stored)throw Error("daily fixture missing");
  const daily=await dailyReportImage(stored.doc);await writeFile(`${directory}/metric-daily.png`,Buffer.from(daily.base64,"base64"));
- await writeFile(`${directory}/metric-daily.txt`,renderDailyEdition(stored.doc,1));await writeFile(`${directory}/finance-daily.txt`,renderFinancialEdition(stored.doc));
+ await writeFile(`${directory}/metric-daily.txt`,renderDailyEdition(stored.doc,1));
  const event:OperationalEventInput={version:1,eventId:"fixture-iap-0001",occurredAt:"2026-11-13T01:00:00Z",type:"iap.granted",appId:"sample",outcome:"granted",attributes:{platform:"google_play",entitlementId:"sp_veiled_chameleon",platformUserId:"pu_01ARZ3NDEKTSV4RRFFQ69G5FAV",countryCode:"US",countrySource:"google_play.regionCode",isTestPurchase:false}};
  await writeFile(`${directory}/payment.json`,JSON.stringify(operationalInterestCard(event,"도마뱀 테라리움"),null,2));
  console.log(JSON.stringify({rendered:["rank-change.png","rank-outside.png","metric-daily.png"],source:"synthetic fixtures",externalCalls:0}));

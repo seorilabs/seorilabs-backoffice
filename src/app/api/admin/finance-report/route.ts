@@ -2,9 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { sendFinanceReport } from "@/lib/core/finance-report";
 import { verifyStaticToken } from "@/lib/security";
 
-// 서리 일일 재무 리포트 트리거(CronJob 이 호출). 비용 4소스를 여기서 모아 알림
-// outbox 에 넣고, 전달은 notification worker 가 한다. dedupeKey(KST 날짜) unique 라
-// CronJob 중복 발화는 무해하다.
+// 매일 09:00 KST에 수익 보고와 인프라 비용 보고를 알림 outbox에 넣는다(CronJob이 호출).
+// 전달은 notification worker가 한다. 날짜별 dedupeKey라 중복 발화는 같은 메시지를 고친다.
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;

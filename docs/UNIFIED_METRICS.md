@@ -9,7 +9,8 @@
 | 소스 | 기존 자격증명 | 필요한 입력·확인 |
 |---|---|---|
 | App Store 분석 | `shared/apple/app-store-connect-uploader` | issuer ID, 숫자 app ID, UTC. bundle ID를 공급자에서 다시 확인한다. 최초 ONGOING·ONE_TIME_SNAPSHOT 생성에는 계정의 보고서 관리 권한이 필요하다. |
-| Google Play 설치 보고 | `shared/google-play/publisher` | `pubsite_prod_rev_*` bucket, package, 원천 보고 시간대. 게시 권한과 보고서 bucket 읽기 권한은 별개다. |
+| Google Play 설치 보고 | `shared/google-play/publisher` | `pubsite_prod_<개발자 ID>` bucket, package, 원천 보고 시간대. 게시 권한과 보고서 bucket 읽기 권한은 별개다. |
+| Google Play 판매 보고 | `shared/google-play/publisher` | 앱별 연결 없이 판매용 개발자 계정의 `pubsite_prod_<개발자 ID>/sales/` 월별 파일을 읽는다. 계정 목록은 `src/lib/finance/play-sales.ts`에 있다. 주문번호와 구매자 위치는 저장하지 않는다. |
 | Android 품질 | `shared/google-play/publisher` | 기존 identity의 공개 client ID, package, America/Los_Angeles. 공식 앱 목록·품질 API 권한·DAILY 최신 종료일을 확인한다. |
 | AdMob 네트워크 보고 | `shared/admob/reporting` | publisher·AdMob app ID, 별도 보고 OAuth 동의(`admob.report`·`admob.readonly`)와 계정 시간대. 같은 설정의 ads 식별자와 공식 앱 목록을 대조한다. iOS는 bundle과 Apple 숫자 app ID의 기존 연결도 검증한다. Play/Firebase 인증으로 대체하지 않는다. 현재 미등록이면 기존 연결을 제공받기 전까지 입력 필요다. |
 
@@ -32,7 +33,7 @@ AdMob은 header·row·footer와 matchingRowCount·경고를 검사한다. micro 
 
 ## 수집과 발행
 
-`backoffice-extended-metrics`는 10:00 KST에 같은 배포 이미지의 전용 worker로 실행한다. 조회에 필요한 자격증명만 전달하며 Discord·GitHub mutation 토큰은 주입하지 않는다. 활성 연결의 제공되는 최근 90일 자료를 가져오고 원천 버전·해시로 재처리를 구분한다. Apple 다운로드 캐시는 모든 checksum과 인스턴스 전체 저장 완료 범위가 확인될 때 재사용한다. 실행 전체의 일부 실패나 설정 revision 변경은 성공한 인스턴스의 기록을 무효화하지 않는다. 수집 실행 API는 `/api/admin/analytics/extended-collect`이며 실행별 ID·범위·상태를 반환한다. 웹에 필요한 source credential이 없으면 원장을 쓰기 전에 `409 worker_required`로 전용 작업 실행을 안내한다. `failed` worker 실행만 실패 exit로 남고, 일부 인스턴스 실패는 `partial`로 보존하여 성공한 원본까지 작업 전체 재시도로 내려받지 않는다. `not_landed`는 원장에 기록한다. 연결마다 원천 시간대의 요청 범위를 반환한다.
+`backoffice-extended-metrics`는 08:00과 10:00 KST에 같은 배포 이미지의 전용 worker로 실행한다. 조회에 필요한 자격증명만 전달하며 Discord·GitHub mutation 토큰은 주입하지 않는다. 활성 연결의 제공되는 최근 90일 자료를 가져오고 원천 버전·해시로 재처리를 구분한다. Apple 다운로드 캐시는 모든 checksum과 인스턴스 전체 저장 완료 범위가 확인될 때 재사용한다. 실행 전체의 일부 실패나 설정 revision 변경은 성공한 인스턴스의 기록을 무효화하지 않는다. 수집 실행 API는 `/api/admin/analytics/extended-collect`이며 실행별 ID·범위·상태를 반환한다. 웹에 필요한 source credential이 없으면 원장을 쓰기 전에 `409 worker_required`로 전용 작업 실행을 안내한다. `failed` worker 실행만 실패 exit로 남고, 일부 인스턴스 실패는 `partial`로 보존하여 성공한 원본까지 작업 전체 재시도로 내려받지 않는다. `not_landed`는 원장에 기록한다. 연결마다 원천 시간대의 요청 범위를 반환한다.
 
 10:45 준비와 11:00 발행은 별도 작업이다. 발행은 저장된 문서·PNG만 읽고 외부 수집·AI 응답을 기다리지 않는다. 부족한 입력은 수집 현황에 표시하며 변화가 없어도 발행한다. 늦은 자료는 버전과 근거를 함께 보존하고 구형 보고서는 자동 변환하지 않는다. 월요일에는 같은 발행본에 주간 관측 범위와 추이를 포함한다. 월간 비용은 기존 비용 수집의 실제 기준월과 상태로 표시하고 앱별 배분을 추정하지 않는다.
 

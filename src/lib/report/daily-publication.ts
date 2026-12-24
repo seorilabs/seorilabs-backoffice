@@ -8,7 +8,7 @@ import { parseOrgReportDocument, orgReportDocumentSchema, type OrgReportDocument
 import { metricSourceInventory } from "@/lib/analytics/source-inventory";
 import { dbDay, metricDayStart, shiftMetricDay, lastElapsedMetricDay, toDbDay } from "@/lib/analytics/metric-day";
 import { dailyReportSchedule } from "./daily-contract";
-import { reportConclusions, reportFactsHash, sameReportFacts, renderDailyEdition, reportCorrectionDiff,financialReportFacts,renderFinancialEdition } from "./daily-presentation";
+import { reportConclusions, reportFactsHash, sameReportFacts, renderDailyEdition, reportCorrectionDiff } from "./daily-presentation";
 import { metricNarrative } from "@/lib/core/metric-narrative";
 import { financeMonth } from "@/lib/core/finance-costs";
 import { orgReportUrl } from "@/lib/core/org-report-link";
@@ -150,7 +150,6 @@ export async function publishDailyReport(now = new Date(), refDate?: string) {
         ...(url ? { components: [{ type: 1, components: [{ type: 2, style: 5, label: `전체 보고서 v${version}`, url }] }] } : {}),
       }, destinations: notificationDestinations(["metric-insights"]) }, db);
     await requeueNotification(eventId, db);
-    await enqueueFinancialEdition(doc,url,now,db);
     await db.orgReportPreparation.update({ where: { id: preparation.id }, data: { publishedVersion: version } });
     return { preparationId: preparation.id, refDate: doc.refDate, version, eventId, reused: false };
   }, { timeout: 30_000, isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted }));
@@ -208,17 +207,8 @@ export async function correctDailyReport(now = new Date(), refDate = shiftMetric
         ...(url ? { components: [{ type: 1, components: [{ type: 2, style: 5, label: `정정 보고서 v${version}`, url }] }] } : {}),
       }, destinations: notificationDestinations(["metric-insights"]) }, db);
     const requeued = await requeueNotification(eventId, db);
-    await enqueueFinancialEdition(doc,url,now,db);
     return { day: refDate, action: "corrected", version, requeued };
   }, { timeout: 30_000 });
-}
-
-async function enqueueFinancialEdition(doc:OrgReportDocument,url:string|null,now:Date,db:Prisma.TransactionClient){
- const dedupeKey=`finance-daily:${doc.refDate}`,fingerprint=JSON.stringify(financialReportFacts(doc));
- const prior=await db.notificationEvent.findUnique({where:{dedupeKey},select:{id:true,payload:true}});
- if((prior?.payload as {financialFingerprint?:string}|null)?.financialFingerprint===fingerprint)return;
- const eventId=await enqueueNotification({dedupeKey,kind:"OPERATIONAL_EVENT",occurredAt:now,payload:{text:renderFinancialEdition(doc),financialFingerprint:fingerprint,editable:true,sender:SEORI_SENDER,report:{category:"change",reason:"DAILY_FINANCIAL_REPORT"},...(url?{components:[{type:1,components:[{type:2,style:5,label:"금액·비용 근거",url}]}]}:{})},destinations:notificationDestinations(["app-ops"])},db);
- if(prior)await requeueNotification(eventId,db);
 }
 
 export function appComparisonSvg(doc:OrgReportDocument){
