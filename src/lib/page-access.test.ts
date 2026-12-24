@@ -26,3 +26,17 @@ test("화면은 권한 확인을 처리하지 않은 채 호출하지 않는다"
         .some((line) => /^ {0,2}await (?:require\w+Access|requireHuman)\(/.test(line)));
   assert.deepEqual(unhandled, []);
 });
+
+test("서버 동작을 부르는 화면은 던져진 오류의 원문을 보여 주지 않는다", () => {
+  // 운영 빌드는 서버 동작의 오류 원문을 "Minified React error #441"로 바꿔 전달한다.
+  const root = join(process.cwd(), "src");
+  // 이미지 업로드는 서버 동작이 아니라 fetch 응답에서 만든 문구를 보여 준다.
+  const allowed = ["components/fleet/FleetConfigEditor.tsx"];
+  const leaking = readdirSync(root, { recursive: true, encoding: "utf8" })
+    .filter((path) => path.endsWith(".tsx") && !allowed.includes(path))
+    .filter((path) => {
+      const source = readFileSync(join(root, path), "utf8");
+      return source.includes('from "@/lib/actions/') && /(\w+) instanceof Error \? \1\.message/.test(source);
+    });
+  assert.deepEqual(leaking, []);
+});

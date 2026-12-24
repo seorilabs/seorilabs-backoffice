@@ -106,7 +106,7 @@ function Section({
         {issues.map((i) => (
           <div
             key={i.id}
-            className="flex items-center justify-between gap-3 border-b border-neutral-100 px-3 py-2.5 last:border-0"
+            className="flex flex-col gap-2 border-b border-neutral-100 px-3 py-2.5 last:border-0 sm:flex-row sm:items-center sm:justify-between sm:gap-3"
           >
             <div className="flex min-w-0 items-center gap-2">
               {i.priority && <PriorityTag priority={i.priority} />}
@@ -114,7 +114,7 @@ function Section({
                 href={`https://github.com/${i.repoFullName}/issues/${i.number}`}
                 target="_blank"
                 rel="noreferrer"
-                className="truncate text-sm hover:underline"
+                className="min-w-0 break-words text-sm hover:underline"
               >
                 <span className="text-neutral-400">
                   {i.repoFullName.replace("seorilabs/", "")} #{i.number}

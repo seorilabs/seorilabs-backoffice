@@ -66,6 +66,17 @@ export function platformRecoveryRetryRequest(
   };
 }
 
+/**
+ * 요청 직후에 그려진 서버 목록은 완료를 확인한 뒤에야 화면에 반영될 수 있다.
+ * 이 화면에서 이미 끝을 확인한 요청을 그 목록이 "처리 중"으로 되돌리지 않게 뺀다.
+ */
+export function unsettledBlockingReferences(
+  references: readonly PlatformBlockingReference[],
+  settledRequestIds: ReadonlySet<string>,
+): PlatformBlockingReference[] {
+  return references.filter((reference) => !settledRequestIds.has(reference.requestId));
+}
+
 /** 서버 blocker 상태를 실제 화면에서 활성화할 최소 view-model로 투영한다. */
 export function platformBlockingRecoveryView(
   reference: PlatformBlockingReference,

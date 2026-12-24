@@ -23,9 +23,10 @@ export default async function CommercePage({ params }: { params: Promise<{ id: s
     },
   });
   if (!app) notFound();
+  const aitListing = primaryListingForSlug(app.slug);
   const latest = await prisma.appConsoleMetricDaily.findFirst({
     // 콘솔 리스팅이 여럿인 App(예: crossword-puzzle)은 primary 리스팅만.
-    where: { appId: app.id, miniAppId: primaryListingForSlug(app.slug)?.miniAppId },
+    where: { appId: app.id, miniAppId: aitListing?.miniAppId },
     orderBy: { date: "desc" },
     select: {
       date: true,
@@ -54,7 +55,7 @@ export default async function CommercePage({ params }: { params: Promise<{ id: s
 
   return (
     <div className="space-y-8">
-      <WorkspaceSection
+      {(aitListing || latest) && <WorkspaceSection
         title="IAP 현황"
         description={`앱인토스 콘솔에서 마지막으로 확인한 결제 거래액, 정산액과 결제 사용자입니다. ${AIT_METRICS_ENDED_LABEL}`}
       >
@@ -75,7 +76,7 @@ export default async function CommercePage({ params }: { params: Promise<{ id: s
           />
           <CommerceCard label="결제 사용자" value={latest?.payingUsers} date={latest?.date} />
         </div>
-      </WorkspaceSection>
+      </WorkspaceSection>}
 
       <WorkspaceSection
         title="테스트 계정과 Entitlement"

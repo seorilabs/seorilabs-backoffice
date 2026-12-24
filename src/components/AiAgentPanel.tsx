@@ -71,8 +71,8 @@ export function AiAgentPanel({
           issueNumber: NEEDS_ISSUE.has(kind) ? Number(issueNumber) : undefined,
         });
         setDrafts((prev) => [d, ...prev]);
-      } catch (e) {
-        setError(e instanceof Error ? e.message : "생성 실패");
+      } catch {
+        setError("AI 초안을 만들지 못했습니다. 잠시 후 다시 시도하고, 계속되면 앱 운영 권한을 확인해 주세요.");
       } finally {
         setGenKind(null);
       }
@@ -260,8 +260,8 @@ function DraftCard({
       try {
         await discardDraft(draft.id);
         onDone();
-      } catch (e) {
-        setError(e instanceof Error ? e.message : "폐기 실패");
+      } catch {
+        setError("초안을 폐기하지 못했습니다. 새로 고친 뒤 초안이 이미 처리됐는지 확인해 주세요.");
       }
     });
   }

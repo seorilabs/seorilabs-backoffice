@@ -4,6 +4,7 @@ import test from "node:test";
 import type { EnqueuePlatformOperationResult } from "@/lib/actions/platform-ops";
 
 import {
+  unsettledBlockingReferences,
   PLATFORM_RECOVERY_LEGACY_STORAGE_KEY,
   canSubmitPlatformRecovery,
   listPlatformRecoveryReferences,
@@ -205,4 +206,13 @@ test("enqueue blocker DTO는 실제 blocker를 활성화하고 미등록 ID와 �
     [attempted.requestId, actionResult.blockingReference.requestId],
   );
   assert.equal(canSubmitPlatformRecovery(plan.active.retryRequest, false), false);
+});
+
+test("이 화면에서 끝을 확인한 요청은 늦게 도착한 서버 목록으로 되살리지 않는다", () => {
+  const reference = (requestId: string) => ({
+    requestId, appSlug: "sample", operation: "platform.iap.grant-entitlement" as const, state: "in_progress" as const,
+  });
+  const stale = [reference("settled"), reference("other")];
+  assert.deepEqual(unsettledBlockingReferences(stale, new Set(["settled"])).map((row) => row.requestId), ["other"]);
+  assert.deepEqual(unsettledBlockingReferences(stale, new Set()), stale);
 });

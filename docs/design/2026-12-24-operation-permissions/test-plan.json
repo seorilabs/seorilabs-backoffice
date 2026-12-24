@@ -14,7 +14,14 @@
     "platform-update-policy",
     "platform-iap-recovery-and-crystal-testers",
     "automation-monitoring",
-    "operations-batch-reporting"
+    "operations-batch-reporting",
+    "organization-reporting",
+    "collection-health",
+    "platform-iap-ledger-and-operations",
+    "ai-draft-generation-and-github-registration",
+    "release-build-and-dispatch",
+    "app-and-market-metrics",
+    "feedback-and-market-observations"
   ],
   "environments": [
     "dev"

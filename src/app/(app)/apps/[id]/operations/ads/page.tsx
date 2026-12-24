@@ -19,6 +19,7 @@ export default async function AppAdsPage({ params }: { params: Promise<{ id: str
     },
   });
   if (!app) notFound();
+  const aitListing = primaryListingForSlug(app.slug);
   const [ga4, consoleMetric] = await Promise.all([
     prisma.appMetricDaily.findFirst({
       where: { appId: app.id },
@@ -35,7 +36,7 @@ export default async function AppAdsPage({ params }: { params: Promise<{ id: str
     }),
     prisma.appConsoleMetricDaily.findFirst({
       // 콘솔 리스팅이 여럿인 App(예: crossword-puzzle)은 primary 리스팅만.
-      where: { appId: app.id, miniAppId: primaryListingForSlug(app.slug)?.miniAppId },
+      where: { appId: app.id, miniAppId: aitListing?.miniAppId },
       orderBy: { date: "desc" },
       select: {
         date: true,
@@ -59,7 +60,7 @@ export default async function AppAdsPage({ params }: { params: Promise<{ id: str
           <AdCard label="GA4 광고 완료" value={ga4?.adCompletions} date={ga4?.date} />
           <AdCard label="GA4 실제 노출 사용자" value={ga4?.networkAdUsers} date={ga4?.date} />
           <AdCard label="GA4 실제 광고 노출" value={ga4?.networkAdImpressions} date={ga4?.date} />
-          <AdCard
+          {(aitListing || consoleMetric) && <><AdCard
             label={`앱인토스 광고 노출 · ${AIT_METRICS_ENDED_LABEL}`}
             value={consoleMetric?.iaaImpressions}
             date={consoleMetric?.date}
@@ -72,7 +73,7 @@ export default async function AppAdsPage({ params }: { params: Promise<{ id: str
                 : undefined
             }
             date={consoleMetric?.date}
-          />
+          /></>}
         </div>
       </WorkspaceSection>
 

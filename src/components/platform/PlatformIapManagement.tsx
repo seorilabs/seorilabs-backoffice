@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 
 import {
@@ -50,6 +50,7 @@ import {
   platformRecoveryRetryRequest,
   removePlatformRecoveryReference,
   savePlatformRecoveryReference,
+  unsettledBlockingReferences,
   type PlatformBlockingReference,
   type PlatformBlockingRecoveryView,
   type PlatformRecoveryReference,
@@ -203,6 +204,9 @@ export function PlatformIapManagement({
     [activateBlockingRecoveryView],
   );
 
+  /** 이 화면에서 끝을 확인한 요청 ID. */
+  const settledRequestIds = useRef(new Set<string>());
+
   /**
    * 확정된 요청 하나만 지우고 다른 탭의 복구 참조는 다음 작업으로 넘긴다.
    * undefined는 브라우저 저장소 오류라 새 ID를 열면 안 된다는 뜻이다.
@@ -210,6 +214,7 @@ export function PlatformIapManagement({
   function clearRecoveryReference(
     requestId: string,
   ): PlatformRecoveryReference | null | undefined {
+    settledRequestIds.current.add(requestId);
     try {
       removePlatformRecoveryReference(window.localStorage, requestId);
       const next = listPlatformRecoveryReferences(window.localStorage)[0] ?? null;
@@ -230,18 +235,22 @@ export function PlatformIapManagement({
 
   useEffect(() => {
     let localReferences: PlatformRecoveryReference[] = [];
+    const blockingReferences = unsettledBlockingReferences(
+      initialBlockingReferences,
+      settledRequestIds.current,
+    );
     try {
       migrateLegacyPlatformRecoveryReference(window.localStorage);
       localReferences = listPlatformRecoveryReferences(window.localStorage);
       // 다른 브라우저에서 시작한 server blocker도 비민감 참조만 로컬 복구
       // 목록에 합쳐, 현재 blocker가 끝난 뒤 남은 참조를 순서대로 처리한다.
-      for (const reference of initialBlockingReferences) {
+      for (const reference of blockingReferences) {
         savePlatformRecoveryReference(window.localStorage, reference);
       }
     } catch {
       // 저장소 접근 자체가 차단된 브라우저는 enqueue 직전 검사에서 fail-close한다.
     }
-    const serverReference = initialBlockingReferences[0];
+    const serverReference = blockingReferences[0];
     if (serverReference) {
       activateBlockingReference(serverReference);
     } else if (localReferences[0]) {
