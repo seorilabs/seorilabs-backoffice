@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 
 /** 월별 원천의 대상과 generation을 고정하고 전체 합계와 국가별 수치를 중복 합산하지 않는다. */
 export async function readPlayInstallReport(bucket: string, packageName: string, month: string) {
-  if (!/^pubsite_prod_rev_\d+$/.test(bucket) || !/^[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)+$/.test(packageName) || !/^\d{6}$/.test(month)) throw new Error("PLAY_REPORT_TARGET_INVALID");
+  if (!/^pubsite_prod_(?:rev_)?\d+$/.test(bucket) || !/^[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)+$/.test(packageName) || !/^\d{6}$/.test(month)) throw new Error("PLAY_REPORT_TARGET_INVALID");
   if (!env.googlePlayServiceAccountJson()) throw new Error("PLAY_REPORT_PERMISSION_REQUIRED");
   const credentials = JSON.parse(env.googlePlayServiceAccountJson());
   const storage = new Storage({ credentials });

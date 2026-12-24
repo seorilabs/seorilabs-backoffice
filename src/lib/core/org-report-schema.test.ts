@@ -126,51 +126,10 @@ test("sample 이 없는 Movement 는 sample 키 자체를 만들지 않는다", 
   assert.ok(!("sample" in serializeMovement(movement)));
 });
 
-test("지표와 재무 본문은 수집 건수와 서로 다른 목적의 지표를 섞지 않는다",async()=>{
- const {renderDailyEdition,renderFinancialEdition}=await import("@/lib/report/daily-presentation");
+test("지표 본문은 수집 건수, 비용, 수익을 섞지 않는다",async()=>{
+ const {renderDailyEdition}=await import("@/lib/report/daily-presentation");
  const doc=sampleDocument();doc.apps[0].listings[0].avgSessionSec=42;
  const metrics=renderDailyEdition(doc,1);assert.match(metrics,/평균 이용 시간 \*\*42초\*\*/);assert.match(metrics,/08-30 기준/);assert.doesNotMatch(metrics,/수집 범위.*개|비용|광고 추정 수익|거래액/);
- const finance=renderFinancialEdition(doc);assert.doesNotMatch(finance,/활성 사용자|잔존율|이용 시간|수집 성공/);assert.match(finance,/거래액/);
- doc.summary.console.listings=0;doc.consoleMeta.refDate=null;assert.match(renderFinancialEdition(doc),/광고 추정 수익 미수집/);
-});
-
-test("재무 보고는 섹션별 목록에 실제 값만 굵게, 전일 대비를 이모지로 싣는다",async()=>{
- const {renderFinancialEdition}=await import("@/lib/report/daily-presentation");
- const {renderSlackMessage}=await import("@/lib/slack/message");
- const doc=sampleDocument();
- doc.summary.console.iapTrxKrw=33_000;doc.summary.console.payingUsers=4;
- doc.costs!.summaryLines.push("- Stability: 미설정 (STABILITY_API_KEY 없음)");
- doc.costs!.figures.llm=null;doc.costs!.summaryLines.push("- LLM: 조회 실패 (timeout)");
- doc.costs!.warnings=[{key:"gh-quota-70:2026-09",title:"GitHub Actions 포함분량 70% 소진",detail:"",evidence:[]}];
- const text=renderFinancialEdition(doc);
- const lines=text.split("\n");
- assert.equal(lines[0],"**💰 일간 재무 보고 · 2026-08-31**");
- assert.ok(lines.includes("**앱인토스** · 08-30 기준"));
- assert.ok(lines.includes("- 광고 추정 수익 **4,500원** 📈 +12.5%"));
- assert.ok(lines.includes("- 결제 거래액 **33,000원** · 결제자 4명"));
- assert.ok(lines.includes("- GitHub Actions **4%** · 120/3,000분 · 실청구 $0"));
- assert.ok(lines.includes("- GCP **15,000원**"));
- assert.ok(lines.includes("- 미설정 · Stability"));
- assert.ok(lines.includes("- ⚠️ 조회 실패 · LLM"));
- assert.equal(lines.at(-1),"⚠️ 비용 경고 1건 · GitHub Actions 포함분량 70% 소진");
- assert.doesNotMatch(text,/서로 다른 금액|종량제 현황|https?:/);
- // 제목은 Slack header, 섹션 값은 목록 항목으로 나뉘어 문단 하나에 섞이지 않는다.
- const message=renderSlackMessage(text);
- assert.equal(message.blocks[0].type,"header");
- const elements=(message.blocks[1].elements as {type:string}[]).map(e=>e.type);
- assert.equal(elements.filter(type=>type==="rich_text_list").length,lines.filter(line=>line.startsWith("- ")).length);
-});
-
-test("공급자 금액은 잠정치를 표시하고 확정치끼리만 전일과 비교한다",async()=>{
- const {renderFinancialEdition}=await import("@/lib/report/daily-presentation");
- const doc=sampleDocument();
- const point=(day:string,value:number,valueStatus:"settled"|"provisional"="settled")=>({day,value,numerator:null,denominator:null,state:"observed" as const,valueStatus,sourceHash:"h",sourceUri:"u",runId:"r",configRevisionId:"c"});
- const series=(source:string,metric:"purchase_proceeds"|"ad_estimated_revenue",points:ReturnType<typeof point>[],timeZone:string)=>({appId:"a",appName:"행복 농장 타이쿤",source,account:"a",resource:"r",reportType:"t",timeZone,metric,segment:"",assessmentDay:points.at(-1)!.day,currency:"USD",unit:"통화",definition:"",weekdayBaseline:null,weekdayObservations:0,points,dimensions:[],verdict:"insufficient" as const});
- doc.edition={cutoffAt:"2026-09-01T00:00:00Z",dueAt:"2026-09-01T02:00:00Z",frozenAt:"2026-09-01T01:00:00Z",inputHash:"",sources:[],trend:[],conclusions:[],weekly:[],context:[],changes:[],cohorts:[],actions:[],
-  providerMetrics:[series("apple-analytics","purchase_proceeds",[point("2026-08-29",20),point("2026-08-30",25)],"America/Los_Angeles"),series("admob","ad_estimated_revenue",[point("2026-08-30",3),point("2026-08-31",2.5,"provisional")],"Asia/Seoul")]};
- const text=renderFinancialEdition(doc);
- assert.match(text,/- 행복 농장 타이쿤 · App Store 구매 수익 \*\*\$25\*\* 📈 \+25% · 08-30 PT/);
- assert.match(text,/- 행복 농장 타이쿤 · AdMob 광고 추정 수익 \*\*\$2\.5\*\* 잠정\n/);
 });
 
 test("지표 보고는 같은 앱 집합일 때만 전일 대비를 싣고 주목할 변화를 이모지로 표시한다",async()=>{

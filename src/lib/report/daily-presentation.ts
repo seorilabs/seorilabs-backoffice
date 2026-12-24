@@ -4,7 +4,7 @@ import { METRIC_SPECS } from "@/lib/core/metric-highlights";
 import type { OrgReportDocument } from "@/lib/core/org-report-schema";
 import { sourceStateLabel } from "@/lib/insights/collection";
 import { shiftMetricDay } from "@/lib/analytics/metric-day";
-import { TREND, bold, changeMark, count, figure, plainName, shortDay, won } from "./digest-format";
+import { TREND, bold, changeMark, count, plainName, shortDay } from "./digest-format";
 
 function canonicalFact(_key: string, value: unknown): unknown {
   if (value && typeof value === "object" && !Array.isArray(value)) {
@@ -181,8 +181,6 @@ export function renderDailyEdition(doc: OrgReportDocument, version: number): str
 }
 function editionChanges(doc: OrgReportDocument) { return (doc.edition?.changes ?? []).filter((c) => !/수집|비용|잔액|거래|수익/.test(c.label)); }
 
-export function financialReportFacts(doc: OrgReportDocument) { return { summary: doc.summary.console, refDate: doc.consoleMeta.refDate, costs: doc.costs ? { month: doc.costs.month, figures: doc.costs.figures, summaryLines: doc.costs.summaryLines } : null, provider: financialProviderFacts(doc) }; }
-
 const SOURCE_LABELS: Record<string, string> = { "apple-analytics": "App Store", "play-reports": "Google Play", admob: "AdMob" };
 const sourceLabel = (source: string) => SOURCE_LABELS[source] ?? source;
 const ZONE_LABELS: Record<string, string> = { "Asia/Seoul": "", "America/Los_Angeles": "PT", UTC: "UTC", "Etc/UTC": "UTC" };
@@ -190,66 +188,4 @@ const ZONE_LABELS: Record<string, string> = { "Asia/Seoul": "", "America/Los_Ang
 function providerDay(day: string, timeZone: string, refDate: string) {
   const zone = ZONE_LABELS[timeZone] ?? timeZone;
   return day === refDate && !zone ? "" : `${shortDay(day, refDate)}${zone ? ` ${zone}` : ""}`;
-}
-const usd = (value: number) => `$${value.toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
-function money(currency: string) {
-  if (currency === "KRW") return won;
-  if (currency === "USD") return usd;
-  return (value: number) => `${value.toLocaleString("en-US", { maximumFractionDigits: 2 })} ${currency}`;
-}
-const comparable = (point: { value: number | null; state: string; valueStatus: string } | undefined) =>
-  !!point && point.value !== null && point.valueStatus !== "provisional" && ["observed", "empty"].includes(point.state);
-
-/** 미설정은 숨기지 않고 한 줄로 모은다. 조회 실패는 경고로 따로 드러낸다. */
-function costLines(costs: NonNullable<OrgReportDocument["costs"]>): string[] {
-  const { figures } = costs, rows: string[] = [], unset: string[] = [], failed: string[] = [], unknown: string[] = [];
-  const absent = (name: string) => {
-    const line = costs.summaryLines.find((item) => item.startsWith(`- ${name}`)) ?? "";
-    (line.includes("미설정") ? unset : line.includes("조회 실패") ? failed : unknown).push(name);
-  };
-  if (figures.github) {
-    const { quotaMinutes, includedMinutes, netUsd } = figures.github;
-    const usage = includedMinutes > 0 ? `${bold(`${Math.round((quotaMinutes / includedMinutes) * 100)}%`)} · ${count("")(quotaMinutes)}/${count("분")(includedMinutes)}` : bold(count("분")(quotaMinutes));
-    rows.push(`- GitHub Actions ${usage} · 실청구 ${usd(netUsd)}`);
-  } else absent("GitHub");
-  if (figures.gcp) rows.push(`- GCP ${bold(money(figures.gcp.currency)(figures.gcp.total))}`); else absent("GCP");
-  if (figures.llm) rows.push(`- LLM ${bold(usd(figures.llm.totalUsd))}`); else absent("LLM");
-  if (figures.stability) rows.push(`- Stability 잔여 ${bold(`${count("")(Math.round(figures.stability.credits))} 크레딧`)}`); else absent("Stability");
-  if (unset.length) rows.push(`- 미설정 · ${unset.join(", ")}`);
-  if (failed.length) rows.push(`- ⚠️ 조회 실패 · ${failed.join(", ")}`);
-  if (unknown.length) rows.push(`- ⚠️ 미수집 · ${unknown.join(", ")}`);
-  const warnings = costs.warnings.length ? ["", `⚠️ 비용 경고 ${costs.warnings.length}건 · ${costs.warnings.map((w) => w.title).join(" · ")}`] : [];
-  return [`${bold("이번 달 비용")} · ${costs.month}`, ...rows, ...warnings];
-}
-
-export function renderFinancialEdition(doc: OrgReportDocument): string {
-  const c = doc.summary.console, consoleDay = doc.consoleMeta.refDate;
-  const ready = c.listings > 0 && consoleDay !== null;
-  const basis = consoleDay === null ? " · 기준일 미확인" : consoleDay === doc.refDate ? "" : ` · ${shortDay(consoleDay, doc.refDate)} 기준`;
-  const lines = [bold(`💰 일간 재무 보고 · ${doc.refDate}`), "",
-    `${bold("앱인토스")}${basis}`,
-    `- 광고 추정 수익 ${figure(ready ? c.iaaKrw : null, won)}${ready ? changeMark(c.iaaKrw, c.iaaPrevKrw, won) : ""}`,
-    `- 결제 거래액 ${figure(ready ? c.iapTrxKrw : null, won)}${ready && c.payingUsers ? ` · 결제자 ${people(c.payingUsers)}` : ""}`,
-    `- 결제 정산액 ${figure(ready ? c.iapSettlementKrw : null, won)}`,
-  ];
-  const provider = financialProviderFacts(doc);
-  if (provider.length) {
-    lines.push("", bold("스토어·광고 공급자"));
-    for (const series of provider) {
-      const format = money(series.currency), day = providerDay(series.point.day, series.timeZone, doc.refDate);
-      const value = series.point.value === null ? "미수집" : `${bold(format(series.point.value))}${series.point.valueStatus === "provisional" ? " 잠정" : ""}`;
-      lines.push(`- ${plainName(series.appName)} · ${sourceLabel(series.source)} ${METRIC_DICTIONARY[series.metric].label}${series.segment ? ` (${series.segment})` : ""} ${value}${changeMark(comparable(series.point) ? series.point.value : null, series.previous, format)}${day ? ` · ${day}` : ""}`);
-    }
-  }
-  if (doc.costs) lines.push("", ...costLines(doc.costs));
-  return lines.join("\n");
-}
-
-function financialProviderFacts(doc: OrgReportDocument) {
-  return (doc.edition?.providerMetrics ?? []).filter((s) => s.currency !== null && METRIC_DICTIONARY[s.metric].unit === "통화").flatMap((s) => {
-    const point = s.points.find((p) => p.day === s.assessmentDay) ?? s.points.at(-1);
-    if (!point) return [];
-    const before = s.points.find((p) => p.day === shiftMetricDay(point.day, -1));
-    return [{ appName: s.appName, source: s.source, metric: s.metric, segment: s.segment, timeZone: s.timeZone, currency: s.currency!, point: { day: point.day, value: point.value, state: point.state, valueStatus: point.valueStatus }, previous: comparable(before) ? before!.value : null }];
-  });
 }

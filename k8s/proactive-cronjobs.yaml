@@ -273,8 +273,8 @@ spec:
                 capabilities:
                   drop: ["ALL"]
 ---
-# 서리 일일 재무 리포트 — 종량제 4소스(GitHub Actions·GCP·LLM·Stability) 이번 달
-# 현황과 임계 경고를 #app-ops 에 남긴다. 결정적 수치라 LLM 을 쓰지 않는다.
+# 수익 보고(앱 판매·책 판매·인앱결제·광고)와 인프라 비용 보고를 #app-ops 에 차례로 남긴다.
+# 08:00 스토어·KDP, 08:30 앱인토스 수집 뒤에 실행한다. 결정적 수치라 LLM 을 쓰지 않는다.
 apiVersion: batch/v1
 kind: CronJob
 metadata:

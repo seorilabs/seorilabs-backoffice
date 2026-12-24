@@ -1,133 +1,43 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {
-  financeReportDedupeKey,
-  renderFinanceReport,
-} from "@/lib/core/finance-report";
-import type { CostWarning } from "@/lib/core/finance-costs";
+import { renderCostReport, sendFinanceReport } from "@/lib/core/finance-report";
+import type { FinanceCollectResult } from "@/lib/core/finance-costs";
+import { renderSlackMessage } from "@/lib/slack/message";
 
-const SUMMARY = [
-  "이번 달(2026-08) 종량제 현황",
-  "- GitHub Actions: 환산 2100분/3000분 (70%) · gross $12.6 · 실청구 $0",
-  "- GCP: ₩11,200",
-  "- LLM: $1.42 (gemini-3.1-flash-lite $1.42 (in 4.2M/out 310k))",
-  "- Stability 크레딧: 725",
-];
-
-function warning(overrides: Partial<CostWarning> = {}): CostWarning {
-  return {
-    key: "gh-quota-70:2026-08",
-    title: "GitHub Actions 포함분량 70% 소진",
-    detail: "2026-08 환산 사용량이 포함분량의 70% 를 넘었다.",
-    evidence: ["환산 사용량 2100분 / 포함 3000분"],
-    ...overrides,
-  };
-}
-
-test("경고가 없어도 이번 달 현황은 항상 싣는다", () => {
-  const text = renderFinanceReport({
-    month: "2026-08",
-    summaryLines: SUMMARY,
-    warnings: [],
-  });
-  assert.equal(text.split("\n")[0], "💰 **서리 재무 리포트 · 2026-08**");
-  for (const line of SUMMARY) assert.ok(text.includes(line), line);
-  assert.ok(text.endsWith("경고 없음"));
+const costs = (overrides: Partial<FinanceCollectResult> = {}) => ({
+  month: "2026-12", warnings: [],
+  summaryLines: ["이번 달(2026-12) 종량제 현황", "- GCP: 조회 실패 (Access Denied)", "- Stability: 미설정 (STABILITY_API_KEY 없음)"],
+  figures: { github: { quotaMinutes: 1171, includedMinutes: 3000, grossUsd: 7, netUsd: 0 }, gcp: null, llm: { totalUsd: 2.4 }, stability: null },
+  ...overrides,
 });
 
-test("경고는 건수와 함께 번호·근거까지 펼친다", () => {
-  const text = renderFinanceReport({
-    month: "2026-08",
-    summaryLines: SUMMARY,
-    warnings: [
-      warning(),
-      warning({
-        key: "gcp-budget:202608",
-        title: "GCP 예산 초과",
-        evidence: ["₩22,000 / 예산 ₩20,000"],
-      }),
-    ],
-  });
-  assert.ok(text.includes("⚠️ 경고 2건"));
-  assert.ok(text.includes("**1. GitHub Actions 포함분량 70% 소진**"));
-  assert.ok(text.includes("**2. GCP 예산 초과**"));
-  assert.ok(text.includes("- 환산 사용량 2100분 / 포함 3000분"));
-  assert.ok(text.includes("- ₩22,000 / 예산 ₩20,000"));
-  assert.ok(!text.includes("경고 없음"));
+test("인프라 비용은 확인한 값, 미설정, 조회 실패를 구분하고 수익을 싣지 않는다", () => {
+  const text = renderCostReport(costs());
+  assert.equal(text, ["**🧾 인프라 비용 · 2026-12**", "",
+    "- GitHub Actions **39%** · 1,171/3,000분 · 실청구 $0", "- LLM **$2.40**", "- 미설정 · Stability", "- ⚠️ 조회 실패 · GCP"].join("\n"));
+  assert.doesNotMatch(text, /Access Denied|수익|판매/);
+  assert.equal(renderSlackMessage(text).blocks[0].type, "header");
 });
 
-test("링크가 있으면 푸터로 붙고 없으면 리포트가 그대로다", () => {
-  const base = { month: "2026-08", summaryLines: SUMMARY, warnings: [] };
-  const withLink = renderFinanceReport({
-    ...base,
-    link: "https://backoffice.example.com/report",
-  });
-  assert.ok(withLink.endsWith("🔗 https://backoffice.example.com/report"));
-  for (const link of [undefined, null, ""]) {
-    assert.ok(
-      !renderFinanceReport({ ...base, link }).includes("🔗"),
-      String(link),
-    );
-  }
+test("비용 경고는 매일 근거와 함께 싣는다", () => {
+  const text = renderCostReport(costs({
+    figures: { github: null, gcp: { total: 22_000, currency: "KRW" }, llm: null, stability: { credits: 80.4 } },
+    warnings: [{ key: "gcp-budget-over:202612", title: "GCP 월 예산 초과 (110%)", detail: "설명", evidence: ["이번 달 순비용 ₩22,000 / 예산 ₩20,000"] }],
+  }));
+  assert.match(text, /- GCP \*\*22,000원\*\*/);
+  assert.match(text, /- Stability 잔여 \*\*80 크레딧\*\*/);
+  assert.match(text, /- ⚠️ 미수집 · GitHub, LLM/);
+  assert.match(text, /\*\*⚠️ 비용 경고 1건\*\*\n- \*\*GCP 월 예산 초과 \(110%\)\*\* · 이번 달 순비용 ₩22,000 \/ 예산 ₩20,000$/);
 });
 
-test("비용 경고 판정 기간은 KST 월로 구분한다", () => {
-  // 00:00 UTC 발화는 KST 로 같은 날 09:00 이다. UTC 날짜로 잡으면 자정 근처 재시도가
-  // 다른 키를 만들어 같은 날 리포트가 두 번 올라간다.
-  assert.equal(
-    financeReportDedupeKey(new Date("2026-08-27T00:00:00Z")),
-    "finance-warning:2026-08",
-  );
-  assert.equal(
-    financeReportDedupeKey(new Date("2026-08-26T15:30:00Z")),
-    "finance-warning:2026-08",
-  );
-  assert.equal(
-    financeReportDedupeKey(new Date("2026-08-26T14:30:00Z")),
-    "finance-warning:2026-08",
-  );
-  assert.equal(
-    financeReportDedupeKey(new Date("2026-08-31T15:30:00Z")),
-    "finance-warning:2026-09",
-  );
-});
-
-test("비용 조회 실패는 경고 해소가 아니고, 새 초과 단계는 새 판단이다", async () => {
-  const { costWarningTransition } = await import("./finance-report");
-  const previous = warning({
-    key: "gcp-budget-70:202610",
-    title: "GCP 월 예산 70% 도달",
-  });
-  const over = warning({
-    key: "gcp-budget-over:202610",
-    title: "GCP 월 예산 초과 110%",
-  });
-  const unknown = { github: null, gcp: null, llm: null, stability: null };
-  assert.deepEqual(costWarningTransition([previous], [], unknown), {
-    warnings: [previous],
-    changed: [],
-    resolved: [],
-  });
-  assert.deepEqual(
-    costWarningTransition([previous], [over], {
-      ...unknown,
-      gcp: { total: 110, currency: "KRW" },
-    }),
-    { warnings: [over], changed: [over], resolved: [previous] },
-  );
-  assert.deepEqual(
-    costWarningTransition([previous], [], {
-      ...unknown,
-      gcp: { total: 60, currency: "KRW" },
-    }),
-    { warnings: [], changed: [], resolved: [previous] },
-  );
-  assert.deepEqual(
-    costWarningTransition(
-      [previous],
-      [{ ...previous, detail: "같은 단계에서 비용만 갱신" }],
-      { ...unknown, gcp: { total: 75, currency: "KRW" } },
-    ).changed,
-    [],
-  );
+test("수익 보고를 먼저 보내고, 실패해도 비용 보고를 보낸 뒤 실패로 끝낸다", async () => {
+  const order: string[] = [], now = new Date("2026-12-25T00:00:00Z");
+  const cost = async () => { order.push("cost"); return { dedupeKey: "infra-cost:2026-12-25", warnings: 0 }; };
+  const revenue = async () => { order.push("revenue"); return { day: "2026-12-25", dedupeKey: "revenue-report:2026-12-25", eventId: "e", cells: 0 }; };
+  const sent = await sendFinanceReport(now, { revenue, cost });
+  assert.deepEqual(order, ["revenue", "cost"]);
+  assert.equal(sent.revenue.dedupeKey, "revenue-report:2026-12-25");
+  order.length = 0;
+  await assert.rejects(sendFinanceReport(now, { cost, revenue: async () => { throw new Error("DB_UNAVAILABLE"); } }), /DB_UNAVAILABLE/);
+  assert.deepEqual(order, ["cost"]);
 });

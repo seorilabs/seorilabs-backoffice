@@ -317,10 +317,23 @@ gate를 열지 않는다.
   아직 활성화하지 않는다. object delete 권한과 GC를 추가하기 전 ledger/reference dry-run 및 복구 검증을
   별도 승인한다.
 
-### 서리 재무 리포트
+### 수익 보고와 인프라 비용 보고
 
-종량제 비용은 매일 09:00 KST(`backoffice-finance-report` CronJob → `/api/admin/finance-report`)에
-중요한 경고 단계 변화·확인된 해소가 있을 때 `#app-ops`로 나간다. 같은 단계의 금액 변화는 반복하지 않고, 조회 실패는 이전 경고를 유지한다. 수치 판단은 서버가 계산한다.
+매일 09:00 KST(`backoffice-finance-report` CronJob → `/api/admin/finance-report`)에 두 메시지를 차례로
+`#app-ops`로 보낸다. 한쪽이 실패해도 다른 쪽은 나가고 작업은 실패로 끝난다. 같은 날 다시 실행하면 새로 보내지
+않고 이미 보낸 메시지를 고친다.
+
+**수익 보고**는 앱 판매, 책 판매, 인앱결제, 광고 순서다. 지난 보고 뒤 새로 확인된 것만 목록에 싣고 이번 달 누적을
+붙인다. 며칠 늦게 들어온 판매도 확인된 날 한 번만 나온다. 통화는 합치지 않고, 스토어별 집계 기준일은 맨 아래에
+적는다. 비교 기준은 `source_collection_run`의 `revenue-report` 행이므로 지우면 다음 보고가 첫 보고가 된다.
+
+| 원천 | 9시 전 수집(KST) | 지연 |
+| --- | --- | --- |
+| App Store, Google Play 판매 | 08:00 `backoffice-extended-metrics` | App Store 약 이틀, Google Play 3~7일 |
+| KDP | 08:00 운영 Mac의 launchd | 예상 로열티 |
+| 앱인토스 | 08:30 `backoffice-ait-console-metrics` | 일부 앱은 하루 더 늦다 |
+
+**인프라 비용 보고**는 이번 달 누적과 경고를 매일 싣는다. 수치 판단은 서버가 계산한다.
 
 - 소스 4종: GitHub Actions 분량·과금, GCP billing export, `ai_usage` 원장의 LLM 비용,
   Stability 크레딧. 임계(GitHub 70/90% + 실청구, GCP·LLM 예산 70/100%, Stability 경고선)를
@@ -329,7 +342,7 @@ gate를 열지 않는다.
   싣고 같은 금액을 discount로 상계하므로 분(minute)만 보면 분량을 쓴 것처럼 보인다. 리포트는
   조직 공개 저장소 목록을 조회해 그 분을 빼고, 뺀 양을 "공개 저장소 N분은 무료라 분량에서 제외"로
   드러낸다. 목록 조회가 실패하면 전부 분량 소비로 세어(보수적) 과소 보고하지 않는다.
-- 관련 key는 전부 optional이며 미설정·조회 실패는 내부 조회 상태에 남긴다.
+- 관련 key는 전부 optional이며 미설정과 조회 실패를 구분해 메시지에 싣는다.
   `GITHUB_BILLING_TOKEN`(조직 billing 읽기 전용 fine-grained PAT, 키체인
   `com.seorilabs.github.billing-pat`), `GCP_BILLING_EXPORT_TABLE`, `STABILITY_API_KEY`.
   GCP billing 조회는 GA4 수집과 같은 read 전용 SA(`GA4_SA_KEY_JSON`)를 쓴다.
@@ -683,7 +696,7 @@ flowchart LR
 | `iap`·`ad-rewards` | 결제와 광고 보상 확정의 건별 기록, 결제는 실제·테스트·미확인을 구분 | `platform/operational-events` |
 | `release-ops` | 배포 상태 카드, deploy-all 결과 | `deploy-enqueue.ts` |
 | `ops-alerts` | 장애 카드(`@release_ops` 멘션이 붙는 유일한 목적지) | `incidents.ts`, `analytics/anomalies.ts` |
-| `app-ops` | 비교 근거 있는 종합 변화·우선순위와 비용 경고 단계·해소 | `analytics-report.ts`, `metric-highlights.ts`, `finance-report.ts`, `operations-report.ts` |
+| `app-ops` | 매일 09:00 수익 보고와 인프라 비용 보고, 비교 근거 있는 종합 변화·우선순위 | `finance/revenue-report.ts`, `core/finance-report.ts`, `analytics-report.ts`, `operations-report.ts` |
 | `github-issues` | 중요한 P1 개발 사건, 상세는 GitHub 원문 링크(미설정이면 `backoffice`로 폴백) | `webhooks/route.ts` |
 | `user-reviews` | 신규·수정 리뷰의 건별 원문과 매일 11시 KST 전날 수집분 통계 | `store-reviews/collector.ts`, `daily-statistics.ts` |
 | `private-feed`·`seori-review` | 외부 NATS ingest 전용(`ops.notification.v1.*`) | 저장소 내 생산자 없음 |

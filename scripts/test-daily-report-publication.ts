@@ -42,6 +42,7 @@ async function main() {
   assert.match(initialPayload.text, /v1/);
   assert.ok(reportDecision({ kind: initialEvent.kind, dedupeKey: initialEvent.dedupeKey, payload: initialPayload }).send);
   assert.ok(initialPayload.attachment?.base64, "준비 단계에서 만든 그림을 같은 버전과 발행해야 합니다.");
+  assert.equal(await prisma.notificationEvent.count({ where: { deliveries: { some: { destinationKey: "app-ops" } } } }), 0, "11시 지표 발행은 재무 메시지를 만들지 않는다");
   await prisma.notificationDelivery.updateMany({ where: { eventId: initialEvent.id }, data: { status: "SENT", providerMessageId: "qa-provider-message", sentAt: new Date() } });
   const correction = await correctDailyReport(new Date("2026-09-01T02:15:00Z"), date);
   assert.equal(correction.version, 2);

@@ -11,7 +11,7 @@ async function inventory(source: string, cells: Array<{ state: string; detail?: 
   const db = {
     app: { findMany: async () => [app] },
     metricCollectionLedger: { findMany: async () => cells.map((cell, index) => ({ ...cell, appId: app.id, source, listingId: 31877 + index, day: new Date(`${day}T00:00:00Z`) })) },
-    sourceCollectionRun: { groupBy: async () => [] },
+    sourceCollectionRun: { groupBy: async () => [], findFirst: async () => null },
     metricReportBatch: { findMany: async () => [] },
     $queryRaw: async () => [],
   } as unknown as Prisma.TransactionClient;

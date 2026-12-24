@@ -10,11 +10,6 @@ export const TREND = { up: "📈", down: "📉", flat: "➖" } as const;
 
 export const bold = (value: string) => `**${value}**`;
 
-/** 값이 있으면 굵게, 없으면 평문 "미수집". */
-export function figure<T>(value: T | null | undefined, format: (value: T) => string): string {
-  return value === null || value === undefined ? "미수집" : bold(format(value));
-}
-
 /** 전일 대비 방향과 변화율. 비교값이 없으면 빈 문자열이다. */
 export function changeMark(
   current: number | null | undefined,
@@ -30,6 +25,16 @@ export function changeMark(
 
 export const count = (unit: string) => (value: number) => `${value.toLocaleString("ko-KR")}${unit}`;
 export const won = (value: number) => `${Math.round(value).toLocaleString("ko-KR")}원`;
+
+/** 통화를 환산하지 않고 표기한다. 달러의 센트는 두 자리로 맞춘다. */
+export function money(currency: string): (value: number) => string {
+  if (currency === "KRW") return won;
+  return (value) => {
+    const rounded = Math.round(value * 100) / 100, digits = Number.isInteger(rounded) ? 0 : 2;
+    const text = Math.abs(rounded).toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+    return `${rounded < 0 ? "-" : ""}${currency === "USD" ? `$${text}` : `${text} ${currency}`}`;
+  };
+}
 
 /** 보고서 기준일과 같은 해의 날짜는 MM-DD 로 줄인다. */
 export function shortDay(day: string, refDate: string): string {

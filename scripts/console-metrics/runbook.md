@@ -3,7 +3,7 @@
 대화형 MCP 조회·push와 승인된 전용 파드 조회가 같은 저장 서비스를 사용한다.
 파드 구현은 [승인 설계](../../docs/design/2026-10-12-console-sync-pod/design.md)를 따른다.
 2026-10-18 운영 readback에서 전용 CronJob은 매일 21:30 KST, `suspend: false`다.
-이 변경의 목표 주기는 03:30·09:30·15:30·21:30 KST(6시간 간격)이며, 저장소 매니페스트 변경만으로
+이 변경의 목표 주기는 03:30·09:30·15:30·21:30 KST(6시간 간격)와 09:00 수익 보고 전의 08:30이며, 저장소 매니페스트 변경만으로
 운영 적용이 완료되지는 않는다. 대화형 인증이 만료되면 현재 MCP 설정에서 재인증한다.
 
 ## 0. 대상 리스팅
@@ -123,7 +123,7 @@ node scripts-dist/console-metrics-collector.cjs verify-refresh
 적용 목록에 포함되지 않는다. image는 `render-manifest.sh`로 승인된 immutable digest를 치환한다.
 ServiceAccount·공개 WIF ConfigMap·Secret Manager resource·IAM과 manifest의 placeholder는 운영 승인·등록 이후에만 확정한다. 실제 생성 완료를 뜻하지 않는다.
 
-목표 주기는 `30 3,9,15,21 * * *` / `Asia/Seoul`이다. 어제까지의 일별 값과 최근 14일 이내의
+목표 주기는 `30 3,8,9,15,21 * * *` / `Asia/Seoul`이다. 어제까지의 일별 값과 최근 14일 이내의
 미확인 값을 더 자주 보완하며 당일 실시간 지표를 새로 수집하는 변경은 아니다. 리스팅당
 대시보드 조회는 6회이고, 동시에 최대 2개 요청·DB 잠금·`concurrencyPolicy: Forbid`·요청 제한 시
 잔여 조회 중단을 유지한다. 적용 시 기존 활성 상태와 승인된 이미지 digest를 먼저 확인한다.
@@ -151,7 +151,7 @@ kubectl -n platform create job --from=cronjob/backoffice-ait-console-metrics ait
   | kubectl create -f -
 ```
 
-리스팅마다 남은 가장 이른 `failed` 날짜부터 120일 단위로 조회한다. 예약 회차(KST 03:30, 09:30, 15:30, 21:30)와 같은 잠금을 쓰므로 그 시각을 피한다. 잠금을 못 잡은 Job은 아무것도 조회하지 않고 `already_running`으로 끝나 Job 상태만으로는 구분되지 않는다. Job 로그의 `state`, `results`와 원장의 `failed` 칸 수로 결과를 확인한다.
+리스팅마다 남은 가장 이른 `failed` 날짜부터 120일 단위로 조회한다. 예약 회차(KST 03:30, 08:30, 09:30, 15:30, 21:30)와 같은 잠금을 쓰므로 그 시각을 피한다. 잠금을 못 잡은 Job은 아무것도 조회하지 않고 `already_running`으로 끝나 Job 상태만으로는 구분되지 않는다. Job 로그의 `state`, `results`와 원장의 `failed` 칸 수로 결과를 확인한다.
 
 ### 수집 직후 디스코드 결과
 

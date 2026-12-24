@@ -10,7 +10,7 @@ metadata:
     app.kubernetes.io/component: console-metrics-collector
 spec:
   suspend: true
-  schedule: "30 3,9,15,21 * * *" # 6시간마다: 지연 집계 보완, 기존 21:30 수집 유지
+  schedule: "30 3,8,9,15,21 * * *" # 6시간마다 지연 집계 보완, 08:30은 9시 수익 보고용
   timeZone: Asia/Seoul
   concurrencyPolicy: Forbid
   startingDeadlineSeconds: 600

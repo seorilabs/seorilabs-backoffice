@@ -9,6 +9,7 @@ import { configRevisionPayloadSchema } from "@/lib/control-plane/contracts";
 import { metricReportPartitions } from "./report-batches";
 import { APPLE_REPORT_FIELDS } from "./report-files";
 import { dailyReportSchedule } from "@/lib/report/daily-contract";
+import { latestPlaySales } from "@/lib/finance/play-sales";
 
 /** 보고서 종류를 합치지 않는다. SDK·게시 권한은 분석 보고 권한의 증거가 아니다. */
 const reports = [
@@ -29,6 +30,8 @@ const reports = [
 
 export async function metricSourceInventory(day: string, db: Prisma.TransactionClient = prisma, asOf?: Date): Promise<SourceCoverage[]> {
   const cutoffAt = asOf ?? dailyReportSchedule(metricDayStart(shiftMetricDay(day, 1))).cutoffAt;
+  // Play 판매는 앱이 아니라 계정 단위로 읽는다. 나중 수집이 지난 보고서의 상태를 바꾸지 않게 그 보고서의 마감 시각으로 본다.
+  const playSales = await latestPlaySales(dailyReportSchedule(metricDayStart(shiftMetricDay(day, 1))).cutoffAt, db);
   const apps = await db.app.findMany({
     where: visibleAppWhere, orderBy: { displayName: "asc" },
     select: { id: true, slug: true, displayName: true, firebaseProject: true, ga4Dataset: true,
@@ -106,12 +109,21 @@ export async function metricSourceInventory(day: string, db: Prisma.TransactionC
       state = "not_landed"; reason = "연결은 활성화되어 있으나 이 종류의 공식 보고서 자료가 아직 없습니다."; remedy = source === "apple-analytics" ? "최초 요청은 생성 뒤 자료 도착을 기다려야 합니다. 수집 실행과 보고서 권한을 확인하세요." : "원천 도착·보고 권한을 확인하세요.";
     }
     if (connection?.enabled && source === "apple-analytics" && !batches.length && state === "observed") { state = "not_landed"; reason = "수집 실행은 완료됐지만 이 보고서 종류의 자료는 아직 도착하지 않았습니다."; remedy = "원천 보고서 생성·동의·비공개 범위를 확인하세요."; }
+    const sales = source === "play-sales" ? playSales.filter((one) => one.latest !== null) : [];
+    const saleDays = sales.flatMap((one) => one.coverage?.sales.filter((sale) => sale.packageName === app.playPackage && sale.day <= day).map((sale) => sale.day) ?? []).sort();
+    if (sales.length) {
+      const broken = sales.find((one) => !one.ok);
+      state = saleDays.length ? "observed" : broken ? broken.latest!.status as SourceCoverage["state"] : "not_landed";
+      reason = saleDays.length ? `이번 달과 지난달 판매 파일에서 이 앱의 판매를 ${saleDays.at(-1)}까지 확인했습니다.`
+        : broken ? broken.latest!.errorCode ?? "PLAY_SALES_READ_FAILED" : "이번 달과 지난달 판매 파일에 이 앱의 판매가 없습니다. Google은 판매 뒤 3~7일에 반영합니다.";
+      remedy = !saleDays.length && broken ? "공용 publisher의 재무 보고서 읽기 권한과 수집 실행을 확인하세요." : "";
+    }
     if ((source.startsWith("apple") || source === "reviews:APP_STORE") && !app.iosBundle || (source.startsWith("play") || source === "reviews:GOOGLE_PLAY" || source === "android-vitals") && !app.playPackage) { state = "not_applicable"; reason = "운영 대상에 이 마켓의 앱 식별자가 없습니다."; remedy = ""; }
     return { appId: app.id, slug: app.slug, appName: app.displayName, source, reportType,
       account: connection?.accountId ?? (ga4 ? `${ga4.firebaseProject}.${ga4.dataset}` : ait ? `workspace:${ait.workspaceId}` : null),
       credentialId: connection?.credentialId ?? (ga4 ? "shared/gcp/ga4-fleet-reader" : null), state, reason, remedy,
       dataThrough: batches.length ? batches.reduce((a, b) => a > b.periodEnd ? a : b.periodEnd, "") : partialSaved > 0 || cells.some((cell) => ["observed", "empty"].includes(cell.state)) ? day
-        : run?.dataThrough ? dbDay(run.dataThrough) : null,
+        : saleDays.at(-1) ?? (run?.dataThrough ? dbDay(run.dataThrough) : null),
       runId: run?.id ?? null, configRevision: app.configRevisions[0]?.revision ?? null };
     });
   }));
