@@ -9,13 +9,14 @@ const metric = (name: string, value: number | null, type: string, currency: stri
 const app = { id: "app-a", name: "게임 A" };
 
 test("App Store의 앱 판매와 인앱결제를 나누고 한 구매의 세 지표를 한 칸으로 합친다", () => {
-  const cells = mergeRevenue(applePurchaseCells("2026-12-23", app, [
+  const purchases = applePurchaseCells("2026-12-23", app, [
     metric("purchases", 1, "App purchase"), metric("purchase_sales", 2.99, "App purchase", "USD"), metric("purchase_proceeds", 2.1, "App purchase", "USD"),
     metric("purchases", 2, "In-app purchase"), metric("purchase_sales", 1.98, "In-app purchase", "USD"), metric("purchase_proceeds", 1.4, "In-app purchase", "USD"),
-    metric("purchases", null, "In-app purchase"),
-  ]));
+    metric("purchases", null, "In-app purchase"), metric("purchases", 3, "Bundle"), metric("purchase_sales", 9, "Bundle", "USD"),
+  ]);
+  const cells = mergeRevenue(purchases.cells);
   assert.deepEqual(cells.map((cell) => [cell.category, cell.units, cell.amount, cell.net]), [["app", 1, "2.99", "2.1"], ["iap", 2, "1.98", "1.4"]]);
-  assert.throws(() => applePurchaseCells("2026-12-23", app, [metric("purchases", 1, "Bundle")]), /REVENUE_APPLE_PURCHASE_TYPE_UNKNOWN/);
+  assert.equal(purchases.unclassified, 3, "처음 보는 종류는 넣지 않고 건수를 알린다");
 });
 
 test("Play 상품을 등록된 앱 이름으로 묶고 등록되지 않은 앱은 원래 이름을 쓴다", () => {

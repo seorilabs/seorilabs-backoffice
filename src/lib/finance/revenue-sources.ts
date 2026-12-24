@@ -14,17 +14,21 @@ const FRESH_MS = 36 * 3_600_000;
 const formats: Record<string, string> = { ebook: "전자책", paperback: "종이책", hardcover: "양장본" };
 type AppNames = ReadonlyMap<string, string>;
 
-export function applePurchaseCells(day: string, app: { id: string; name: string }, rows: readonly UnifiedMetricRow[]): RevenueCell[] {
-  return rows.flatMap((row): RevenueCell[] => {
+const applePurchaseKinds: Record<string, "app" | "iap"> = { "app purchase": "app", "in-app purchase": "iap" };
+/** 처음 보는 구매 종류는 짐작해 넣지 않고 건수만 돌려준다. 보고는 나머지로 보내고 그 건수를 경고한다. */
+export function applePurchaseCells(day: string, app: { id: string; name: string }, rows: readonly UnifiedMetricRow[]): { cells: RevenueCell[]; unclassified: number } {
+  let unclassified = 0;
+  const cells = rows.flatMap((row): RevenueCell[] => {
     if (row.value === null) return [];
-    const type = row.dimensions["Purchase Type"];
-    if (type !== "App purchase" && type !== "In-app purchase") throw new Error("REVENUE_APPLE_PURCHASE_TYPE_UNKNOWN");
-    const cell = { category: type === "App purchase" ? "app" : "iap", store: "App Store", id: app.id, product: app.name, day, unit: "건", units: 0, currency: "USD", amount: "0", net: "0" } satisfies RevenueCell;
+    const category = applePurchaseKinds[(row.dimensions["Purchase Type"] ?? "").toLowerCase()];
+    if (!category) { if (row.metric === "purchases") unclassified += row.value; return []; }
+    const cell = { category, store: "App Store", id: app.id, product: app.name, day, unit: "건", units: 0, currency: "USD", amount: "0", net: "0" } satisfies RevenueCell;
     if (row.metric === "purchases") return [{ ...cell, units: row.value }];
     if (row.metric === "purchase_sales") return [{ ...cell, amount: new Prisma.Decimal(row.value).toFixed() }];
     if (row.metric === "purchase_proceeds") return [{ ...cell, net: new Prisma.Decimal(row.value).toFixed() }];
     return [];
   });
+  return { cells, unclassified };
 }
 export function playSaleCells(sales: readonly PlaySale[], names: AppNames): RevenueCell[] {
   return sales.map((sale) => ({ category: sale.kind, store: "Google Play", id: sale.packageName, product: names.get(sale.packageName) ?? sale.title, day: sale.day, unit: "건", units: sale.units, currency: sale.currency, amount: sale.amount, net: null }));
@@ -79,7 +83,11 @@ export async function readRevenue(day: string, now: Date, db: Prisma.Transaction
   const nameOf = (appId: string) => names.get(appId) ?? "등록되지 않은 앱";
   const fresh = new Date(now.getTime() - FRESH_MS), cells: RevenueCell[] = [];
 
-  for (const batch of await latestReportRows(db, "apple-analytics", APPLE_PURCHASES, from, through)) cells.push(...applePurchaseCells(batch.day, { id: batch.appId, name: nameOf(batch.appId) }, batch.rows));
+  let unclassified = 0;
+  for (const batch of await latestReportRows(db, "apple-analytics", APPLE_PURCHASES, from, through)) {
+    const purchases = applePurchaseCells(batch.day, { id: batch.appId, name: nameOf(batch.appId) }, batch.rows);
+    cells.push(...purchases.cells); unclassified += purchases.unclassified;
+  }
   for (const batch of await latestReportRows(db, "admob", ADMOB_REPORT, from, through)) cells.push(...admobCells(batch.day, { id: batch.resourceId, name: nameOf(batch.appId) }, batch.rows));
   const appleRuns = await db.sourceCollectionRun.findMany({ where: { source: "apple-analytics", startedAt: { gte: fresh, lte: now }, status: { not: "running" } }, orderBy: { startedAt: "desc" }, select: { appId: true, target: true, status: true, dataThrough: true } });
   const apple = [...new Map([...appleRuns].reverse().map((run) => [`${run.appId}:${run.target}`, run])).values()];
@@ -107,7 +115,7 @@ export async function readRevenue(day: string, now: Date, db: Prisma.Transaction
     cells: mergeRevenue(cells).filter((cell) => months.includes(cell.day.slice(0, 7)) && cell.day <= through),
     basis: {
       appStore: { through: apple.reduce<string | null>((latest, run) => { const value = run.dataThrough ? dbDay(run.dataThrough) : null; return value && (!latest || value > latest) ? value : latest; }, null),
-        failed: apple.filter((run) => ["failed", "needs_input"].includes(run.status)).length, waiting: apple.filter((run) => run.status === "not_landed").length },
+        failed: apple.filter((run) => ["failed", "needs_input"].includes(run.status)).length, waiting: apple.filter((run) => run.status === "not_landed").length, unclassified },
       play: { failed: playFailed, updatedDay: playUpdated },
       kdp: { failed: !["observed", "empty"].includes(currentBook.state), through: bookEnd && bookEnd > through ? through : bookEnd },
       console: { day: through, landed: ledgerCount(["observed", "empty"]), expected: ledgerCount() },

@@ -216,7 +216,7 @@ test("구형 재무·정적 개발 요약·원문 스레드는 대기에서 제�
     true,
   );
   for (const dedupeKey of [
-    "finance-warning:2026-10:1",
+    "infra-cost:2026-12-25",
     "daily-digest:2026-10-17",
   ]) {
     assert.equal(

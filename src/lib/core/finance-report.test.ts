@@ -38,6 +38,6 @@ test("수익 보고를 먼저 보내고, 실패해도 비용 보고를 보낸 �
   assert.deepEqual(order, ["revenue", "cost"]);
   assert.equal(sent.revenue.dedupeKey, "revenue-report:2026-12-25");
   order.length = 0;
-  await assert.rejects(sendFinanceReport(now, { cost, revenue: async () => { throw new Error("REVENUE_APPLE_PURCHASE_TYPE_UNKNOWN"); } }), /PURCHASE_TYPE_UNKNOWN/);
+  await assert.rejects(sendFinanceReport(now, { cost, revenue: async () => { throw new Error("DB_UNAVAILABLE"); } }), /DB_UNAVAILABLE/);
   assert.deepEqual(order, ["cost"]);
 });

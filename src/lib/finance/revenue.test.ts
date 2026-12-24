@@ -5,7 +5,7 @@ import { renderRevenueReport, type RevenueBasis } from "./revenue-presentation";
 import { renderSlackMessage } from "@/lib/slack/message";
 
 const cell = (c: Partial<RevenueCell> = {}): RevenueCell => ({ category: "app", store: "App Store", id: c.product ?? "게임 A", product: "게임 A", day: "2026-12-23", unit: "건", units: 1, currency: "USD", amount: "2.99", net: "2.1", ...c });
-const basis: RevenueBasis = { appStore: { through: "2026-12-23", failed: 0, waiting: 0 }, play: { failed: false, updatedDay: null }, kdp: { failed: false, through: "2026-12-24" }, console: { day: "2026-12-24", landed: 12, expected: 16 } };
+const basis: RevenueBasis = { appStore: { through: "2026-12-23", failed: 0, waiting: 0, unclassified: 0 }, play: { failed: false, updatedDay: null }, kdp: { failed: false, through: "2026-12-24" }, console: { day: "2026-12-24", landed: 12, expected: 16 } };
 const report = (cells: RevenueCell[], previous: RevenueCell[] | null, day = "2026-12-25", b = basis) => renderRevenueReport({ day, cells, previous, basis: b });
 
 test("집계 구간은 보고일 전날이 속한 달과 그 앞달이다", () => {
@@ -91,10 +91,11 @@ test("새 판매가 없는 날과 첫 보고, 환불을 구분해 적는다", ()
 test("자료가 없거나 수집에 실패한 스토어를 0으로 숨기지 않는다", () => {
   const ok = report([], []);
   assert.match(ok, /- Google Play 12월 판매 파일 없음 · 판매 뒤 3~7일에 반영/);
-  const broken = report([], [], "2026-12-25", { appStore: { through: null, failed: 0, waiting: 0 }, play: { failed: true, updatedDay: "2026-12-20" }, kdp: { failed: true, through: null }, console: { day: "2026-12-24", landed: 0, expected: 0 } });
+  const broken = report([], [], "2026-12-25", { appStore: { through: null, failed: 0, waiting: 0, unclassified: 0 }, play: { failed: true, updatedDay: "2026-12-20" }, kdp: { failed: true, through: null }, console: { day: "2026-12-24", landed: 0, expected: 0 } });
   assert.match(broken, /- ⚠️ App Store 미수집/);
-  const partial = report([], [], "2026-12-25", { ...basis, appStore: { through: "2026-12-22", failed: 2, waiting: 1 }, play: { failed: false, updatedDay: "2026-12-20" }, console: { day: "2026-12-24", landed: 16, expected: 16 } });
+  const partial = report([], [], "2026-12-25", { ...basis, appStore: { through: "2026-12-22", failed: 2, waiting: 1, unclassified: 0 }, play: { failed: false, updatedDay: "2026-12-20" }, console: { day: "2026-12-24", landed: 16, expected: 16 } });
   assert.match(partial, /- ⚠️ App Store 12-22까지 · 2개 앱 수집 실패 · 1개 앱 자료 대기/);
+  assert.match(report([], [], "2026-12-25", { ...basis, appStore: { ...basis.appStore, unclassified: 2 } }), /- ⚠️ App Store 12-23까지 · 종류를 모르는 구매 2건 제외/);
   assert.match(partial, /- Google Play 12월 파일 12-20 갱신 · 판매 뒤 3~7일에 반영/);
   assert.match(partial, /- 앱인토스 12-24까지/);
   assert.match(broken, /- ⚠️ Google Play 최근 수집 실패 · 12-20 파일 기준/);
