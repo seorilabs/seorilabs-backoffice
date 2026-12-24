@@ -52,6 +52,9 @@ test("앱별 동작은 입력값이 아니라 권한을 확인한 앱을 바꾼�
   assert.match(bodyOf("lifecycle.ts", "transitionApp"), /recordTransition\(\{\s*appId: actor\.appId,/);
   assert.match(bodyOf("lifecycle.ts", "setAppStatus"), /idOrSlug: actor\.appId,/);
   assert.match(bodyOf("app-ops.ts", "dispatchAppOperationAction"), /operationApp\(actor\.appId\)/);
+  // 승인은 저장소의 라벨을 바꾸므로 권한도 이슈에 저장된 앱이 아니라 그 저장소의 앱으로 확인한다.
+  assert.match(bodyOf("issues.ts", "toggleApproval"), /where: \{ repoFullName: issue\.repoFullName \}/);
+  assert.doesNotMatch(bodyOf("issues.ts", "toggleApproval"), /issue\.appId/);
   assert.match(bodyOf("issues.ts", "createPlanningIssue"), /createIssue\(\{\s*repoFullName: app\.repoFullName,/);
 });
 
@@ -71,7 +74,7 @@ test("운영 상태를 바꾸는 동작은 변경 전에 현재 권한을 확인
     ["lifecycle.ts", "transitionApp", "await requireAppWriteAccess(appId)", "recordTransition("],
     ["lifecycle.ts", "setAppStatus", "await requireAppWriteAccess(appId)", "setAppStatusCore("],
     ["issues.ts", "createPlanningIssue", "await requireAppWriteAccess(app.id)", "createIssue("],
-    ["issues.ts", "toggleApproval", "await requireAppWriteAccess(appId)", "toggleApprovalCore("],
+    ["issues.ts", "toggleApproval", "await requireAppWriteAccess(app.id)", "toggleApprovalCore("],
     ["issues.ts", "toggleApproval", "await requireAdminAccess()", "toggleApprovalCore("],
     ["app-ops.ts", "dispatchAppOperationAction", "await requireAppWriteAccess(input.appId)", "enqueueAppOperation("],
     ["sync.ts", "reconcileNow", "await requireAdminAccess()", "reconcileAll("],
@@ -86,20 +89,43 @@ test("운영 상태를 바꾸는 동작은 변경 전에 현재 권한을 확인
   }
 });
 
-test("로그인만 확인하는 서버 동작은 등록된 조회뿐이다", () => {
-  const sessionOnly = readdirSync(DIR)
+test("역할을 확인하지 않는 서버 동작은 사유가 등록된 것뿐이다", () => {
+  const roleCheck = /\b(?:require\w+Access|humanAdmin)\(/;
+  const unchecked = readdirSync(DIR)
     .filter((file) => file.endsWith(".ts") && !file.endsWith(".test.ts"))
-    .flatMap((file) =>
-      actionsOf(file)
-        .filter(({ body }) => body.includes("requireSession()") && !/require\w+Access\(/.test(body))
-        .map(({ name }) => name),
-    );
-  // 쓰기 동작을 여기에 더하지 않는다. 앱별 쓰기는 requireAppWriteAccess, 조직 전체는 requireAdminAccess를 쓴다.
-  assert.deepEqual(sessionOnly.sort(), [
-    "adRevenueProbe",
-    "getAppOperationStatusAction",
-    "getReleaseNoteBodyAction",
-    "listAppOperationRunsAction",
-    "listAppTagsAction",
+    .filter((file) => readFileSync(join(DIR, file), "utf8").startsWith('"use server"'))
+    .flatMap((file) => {
+      // 권한 확인을 같은 파일의 함수로 묶은 경우도 따라간다.
+      const source = readFileSync(join(DIR, file), "utf8");
+      const functions = [...source.matchAll(/^(export )?async function (\w+)/gm)].map((match, index, all) => ({
+        exported: Boolean(match[1]),
+        name: match[2]!,
+        body: source.slice(match.index, all[index + 1]?.index),
+      }));
+      const helpers = functions.filter(({ exported, body }) => !exported && roleCheck.test(body));
+      return functions
+        .filter(({ exported, body }) =>
+          exported && !roleCheck.test(body) && !helpers.some(({ name }) => body.includes(`${name}(`)))
+        .map(({ name }) => `${file}:${name}`);
+    });
+  // 앱별 쓰기는 requireAppWriteAccess, 조직 전체는 requireAdminAccess를 쓴다. 아래에 쓰기 동작을 더하지 않는다.
+  assert.deepEqual(unchecked.sort(), [
+    // 조회
+    "analytics.ts:adRevenueProbe",
+    "app-ops.ts:getAppOperationStatusAction",
+    "app-ops.ts:listAppOperationRunsAction",
+    // 서비스 안쪽의 requireGeneralIssueAccess가 현재 역할, 앱 소유, 작성자를 확인한다.
+    "general-issues.ts:confirmGeneralIssue",
+    "general-issues.ts:createGeneralIssueDraft",
+    "general-issues.ts:discardGeneralIssueDraft",
+    "general-issues.ts:editGeneralIssueDraft",
+    "general-issues.ts:loadGeneralIssueDraft",
+    "general-issues.ts:registerGeneralIssue",
+    // 조회
+    "release-notes.ts:getReleaseNoteBodyAction",
+    "release.ts:listAppTagsAction",
+    // 자기 계정의 Slack 연결만 바꾼다. 현재 DB의 허용 여부를 확인한다.
+    "slack-link.ts:createSlackLinkCode",
+    "slack-link.ts:removeSlackLink",
   ]);
 });

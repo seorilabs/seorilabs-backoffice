@@ -19,13 +19,7 @@ export async function reconcileNow(): Promise<ReconcileRunResult> {
   const actor = await requireAdminAccess();
   await recordRequest(actor.login, "sync.reconcile.requested");
   const result = await reconcileAll();
-  if (!result.ok) {
-    throw new Error(
-      result.state === "busy"
-        ? "리싱크가 이미 실행 중입니다."
-        : `리싱크 일부 실패: ${result.failed}건`,
-    );
-  }
+  if (!result.ok) return result;
   revalidatePath("/settings");
   revalidatePath("/");
   return result;
@@ -36,13 +30,7 @@ export async function seedRegistryAction(): Promise<SeedRegistryResult> {
   const actor = await requireAdminAccess();
   await recordRequest(actor.login, "sync.registry-seed.requested");
   const result = await seedRegistry({ backfill: true });
-  if (!result.ok) {
-    throw new Error(
-      result.state === "busy"
-        ? "레지스트리 시드가 이미 실행 중입니다."
-        : `레지스트리 시드 일부 실패: ${result.failed}건`,
-    );
-  }
+  if (!result.ok) return result;
   revalidatePath("/");
   revalidatePath("/board");
   revalidatePath("/settings");

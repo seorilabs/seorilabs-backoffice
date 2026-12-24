@@ -117,20 +117,17 @@ export async function toggleApproval(input: {
 }): Promise<{ ok: boolean }> {
   const issue = await prisma.issueMirror.findUnique({
     where: { id: input.issueId },
-    select: { appId: true, repoFullName: true },
+    select: { repoFullName: true },
   });
   if (!issue) throw new Error("이슈를 찾을 수 없습니다.");
-  const appId =
-    issue.appId ??
-    (
-      await prisma.app.findUnique({
-        where: { repoFullName: issue.repoFullName },
-        select: { id: true },
-      })
-    )?.id;
+  // 라벨을 바꿀 저장소의 앱으로 권한을 확인한다.
+  const app = await prisma.app.findUnique({
+    where: { repoFullName: issue.repoFullName },
+    select: { id: true },
+  });
   // 앱에 속하지 않는 인프라 저장소의 승인은 앱 소유권으로 판단할 수 없어 관리자만 처리한다.
-  const { login } = appId
-    ? await requireAppWriteAccess(appId)
+  const { login } = app
+    ? await requireAppWriteAccess(app.id)
     : await requireAdminAccess();
   await toggleApprovalCore({ ...input, actorLabel: `@${login}` });
   revalidatePath("/approvals");

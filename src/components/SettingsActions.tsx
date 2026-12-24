@@ -4,6 +4,12 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { reconcileNow, seedRegistryAction } from "@/lib/actions/sync";
 
+function failureText(result: { state: string; failed: number }): string {
+  return result.state === "busy"
+    ? "같은 작업이 이미 실행 중입니다. 끝난 뒤 다시 눌러 주세요."
+    : `일부를 처리하지 못했습니다. 실패 ${result.failed}건`;
+}
+
 export function SettingsActions() {
   const [pending, startTransition] = useTransition();
   const [msg, setMsg] = useState<string | null>(null);
@@ -17,9 +23,11 @@ export function SettingsActions() {
       try {
         if (kind === "reconcile") {
           const r = await reconcileNow();
+          if (!r.ok) return setError(failureText(r));
           setMsg(`리싱크 완료: ${r.repos}개 레포`);
         } else {
           const r = await seedRegistryAction();
+          if (!r.ok) return setError(failureText(r));
           setMsg(
             `시드 완료: ${r.seeded} upsert / ${r.skipped} skip / ${r.backfilled} backfill / ${r.platformBound} platform binding`,
           );
@@ -27,7 +35,7 @@ export function SettingsActions() {
         router.refresh();
       } catch {
         // 운영 빌드는 서버 오류 원문을 화면에 전달하지 않는다. 확인할 것을 직접 안내한다.
-        setError("실행을 마치지 못했습니다. 관리자 권한이 있는지, 같은 작업이 이미 실행 중인지 확인해 주세요.");
+        setError("실행을 마치지 못했습니다. 관리자 권한이 있는지 확인해 주세요.");
       }
     });
   }
