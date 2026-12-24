@@ -382,6 +382,18 @@ describe("플랫폼 표현 컴포넌트", () => {
     assert.match(html, /1시간 이내 1/);
     assert.match(html, /실패 2/);
     assert.doesNotMatch(html, /pendingRefundToken|ciphertext/);
+    assert.doesNotMatch(html, /먼저 확인할 요청이 남아 있어/);
+  });
+
+  it("환불 검토 패널은 먼저 확인할 요청이 있으면 새 결정을 받지 않는 이유를 보인다", () => {
+    const html = renderToStaticMarkup(
+      createElement(PlatformRefundReviewPanel, {
+        apps: [{ slug: "lizard-tycoon", displayName: "도마뱀 키우기" }],
+        environment: "production",
+        recoveryPending: true,
+      }),
+    );
+    assert.match(html, /먼저 확인할 요청이 남아 있어 새 결정을 확정할 수 없습니다/);
   });
 });
 

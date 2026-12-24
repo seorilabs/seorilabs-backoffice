@@ -226,8 +226,22 @@ test("환불 패널은 요청의 끝과 막은 요청을 결제 관리 화면에
   const parent = read("PlatformIapManagement.tsx");
   // 패널이 끝을 확인해도 부모가 모르면 "처리 중"이 남아 다음 지급을 막는다.
   const poll = panel.slice(panel.indexOf("async function poll("), panel.indexOf("async function submit("));
-  assert.ok(poll.indexOf("removePlatformRecoveryReference(") < poll.indexOf("onSettled?.("));
+  const removed = poll.indexOf("removePlatformRecoveryReference(");
+  assert.ok(removed >= 0 && removed < poll.indexOf("onSettled?.("));
   assert.match(panel, /onBlocked\?\.\(result\.blockingReference\)/);
   assert.match(parent, /onSettled=\{settleRefundReview\}/);
   assert.match(parent, /onBlocked=\{activateBlockingReference\}/);
+});
+
+test("환불 결정이 어떻게 끝나도 결제 관리 화면의 잠금을 풀고 미확인 요청은 복구로 넘긴다", () => {
+  const read = (name: string) =>
+    readFileSync(join(process.cwd(), "src/components/platform", name), "utf8");
+  const panel = read("PlatformRefundReviewPanel.tsx");
+  // 잠금은 마지막에 한 곳에서만 푼다. 분기마다 풀면 결과 미확인 분기가 빠져 새로 고칠 때까지 지급이 막힌다.
+  assert.equal(panel.split("onBusyChange?.(false)").length - 1, 1);
+  assert.match(panel, /\} finally \{\s+setSubmitting\(false\);\s+onBusyChange\?\.\(false\);/);
+  // 결과를 모르는 채 끝나는 안내는 모두 복구로 넘기는 길을 지난다.
+  assert.doesNotMatch(panel, /setMessage\([^;]*(보존했습니다|복구하세요)/);
+  assert.match(read("PlatformIapManagement.tsx"), /onUnresolved=\{activateRecoveryReference\}/);
+  assert.match(read("PlatformIapManagement.tsx"), /recoveryPending=\{retryRequest !== null\}/);
 });

@@ -1221,6 +1221,8 @@ export function PlatformIapManagement({
           onBusyChange={setRefundReviewBusy}
           onSettled={settleRefundReview}
           onBlocked={activateBlockingReference}
+          onUnresolved={activateRecoveryReference}
+          recoveryPending={retryRequest !== null}
         />
       )}
 
