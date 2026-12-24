@@ -48,6 +48,7 @@ import {
   platformBlockingEnqueueRecoveryPlan,
   platformBlockingRecoveryView,
   platformRecoveryRetryRequest,
+  platformReferenceToActivate,
   removePlatformRecoveryReference,
   savePlatformRecoveryReference,
   unsettledBlockingReferences,
@@ -206,6 +207,8 @@ export function PlatformIapManagement({
 
   /** 이 화면에서 끝을 확인한 요청 ID. */
   const settledRequestIds = useRef(new Set<string>());
+  /** 이 화면이 보냈거나 상태를 직접 확인한 요청 ID. */
+  const trackedRequestIds = useRef(new Set<string>());
 
   /**
    * 확정된 요청 하나만 지우고 다른 탭의 복구 참조는 다음 작업으로 넘긴다.
@@ -250,11 +253,15 @@ export function PlatformIapManagement({
     } catch {
       // 저장소 접근 자체가 차단된 브라우저는 enqueue 직전 검사에서 fail-close한다.
     }
-    const serverReference = blockingReferences[0];
-    if (serverReference) {
-      activateBlockingReference(serverReference);
-    } else if (localReferences[0]) {
-      activateRecoveryReference(localReferences[0]);
+    const next = platformReferenceToActivate(
+      blockingReferences,
+      localReferences,
+      trackedRequestIds.current,
+    );
+    if (next && "blocking" in next) {
+      activateBlockingReference(next.blocking);
+    } else if (next) {
+      activateRecoveryReference(next.local);
     }
     setRecoveryLoaded(true);
   }, [
@@ -471,6 +478,12 @@ export function PlatformIapManagement({
     }
   }
 
+  /** 환불 패널이 결과를 확인하지 못한 결정을 이 화면의 복구 절차로 넘겨받는다. */
+  function takeOverRefundReview(reference: PlatformRecoveryReference) {
+    trackedRequestIds.current.add(reference.requestId);
+    activateRecoveryReference(reference);
+  }
+
   async function pollWrite(
     app: string,
     requestId: string,
@@ -478,6 +491,7 @@ export function PlatformIapManagement({
     submittedPlatformUserId: string,
     pollCount = STATUS_POLL_COUNT,
   ): Promise<void> {
+    trackedRequestIds.current.add(requestId);
     let found = false;
     for (let attempt = 0; attempt < pollCount; attempt += 1) {
       if (attempt > 0) await delay(STATUS_POLL_MS);
@@ -972,6 +986,7 @@ export function PlatformIapManagement({
         });
         return;
       }
+      trackedRequestIds.current.add(requestId);
       setServerRowConfirmedMissing(false);
       setRetryRequest(recoveryRequest);
       setWriteOperation({
@@ -1221,7 +1236,7 @@ export function PlatformIapManagement({
           onBusyChange={setRefundReviewBusy}
           onSettled={settleRefundReview}
           onBlocked={activateBlockingReference}
-          onUnresolved={activateRecoveryReference}
+          onUnresolved={takeOverRefundReview}
           recoveryPending={retryRequest !== null}
         />
       )}

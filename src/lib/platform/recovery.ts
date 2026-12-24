@@ -77,6 +77,20 @@ export function unsettledBlockingReferences(
   return references.filter((reference) => !settledRequestIds.has(reference.requestId));
 }
 
+/**
+ * 새로 받은 서버 목록과 브라우저에 남은 참조 가운데 화면에 띄울 요청을 고른다.
+ * 이 화면이 직접 상태를 확인하는 요청이 남아 있으면 목록보다 화면이 최신이므로 null을 돌려준다.
+ */
+export function platformReferenceToActivate(
+  blocking: readonly PlatformBlockingReference[],
+  local: readonly PlatformRecoveryReference[],
+  trackedRequestIds: ReadonlySet<string>,
+): { blocking: PlatformBlockingReference } | { local: PlatformRecoveryReference } | null {
+  if ([...blocking, ...local].some((reference) => trackedRequestIds.has(reference.requestId))) return null;
+  if (blocking[0]) return { blocking: blocking[0] };
+  return local[0] ? { local: local[0] } : null;
+}
+
 /** 서버 blocker 상태를 실제 화면에서 활성화할 최소 view-model로 투영한다. */
 export function platformBlockingRecoveryView(
   reference: PlatformBlockingReference,

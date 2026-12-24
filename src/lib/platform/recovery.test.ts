@@ -6,6 +6,7 @@ import test from "node:test";
 import type { EnqueuePlatformOperationResult } from "@/lib/actions/platform-ops";
 
 import {
+  platformReferenceToActivate,
   unsettledBlockingReferences,
   PLATFORM_RECOVERY_LEGACY_STORAGE_KEY,
   canSubmitPlatformRecovery,
@@ -219,6 +220,20 @@ test("이 화면에서 끝을 확인한 요청은 늦게 도착한 서버 목록
   assert.deepEqual(unsettledBlockingReferences(stale, new Set()), stale);
 });
 
+test("이 화면이 직접 추적하는 요청은 늦게 도착한 서버 목록이 덮지 않는다", () => {
+  const own = { requestId: "own", appSlug: "sample", operation: "platform.iap.reset-app-store-sandbox" as const };
+  const other = { ...own, requestId: "other" };
+  const stale = { ...own, state: "in_progress" as const };
+  const tracked = new Set(["own"]);
+  // 결과 미확인으로 끝난 뒤 도착한 "처리 중" 목록이 상태와 입력값을 되돌리면 안 된다.
+  assert.equal(platformReferenceToActivate([stale], [own], tracked), null);
+  assert.equal(platformReferenceToActivate([{ ...other, state: "in_progress" }], [own, other], tracked), null);
+  // 추적하지 않는 요청은 서버 목록을 먼저, 없으면 브라우저에 남은 참조를 띄운다.
+  assert.deepEqual(platformReferenceToActivate([stale], [other], new Set()), { blocking: stale });
+  assert.deepEqual(platformReferenceToActivate([], [other], tracked), { local: other });
+  assert.equal(platformReferenceToActivate([], [], tracked), null);
+});
+
 test("환불 패널은 요청의 끝과 막은 요청을 결제 관리 화면에 알린다", () => {
   const read = (name: string) =>
     readFileSync(join(process.cwd(), "src/components/platform", name), "utf8");
@@ -242,6 +257,6 @@ test("환불 결정이 어떻게 끝나도 결제 관리 화면의 잠금을 풀
   assert.match(panel, /\} finally \{\s+setSubmitting\(false\);\s+onBusyChange\?\.\(false\);/);
   // 결과를 모르는 채 끝나는 안내는 모두 복구로 넘기는 길을 지난다.
   assert.doesNotMatch(panel, /setMessage\([^;]*(보존했습니다|복구하세요)/);
-  assert.match(read("PlatformIapManagement.tsx"), /onUnresolved=\{activateRecoveryReference\}/);
+  assert.match(read("PlatformIapManagement.tsx"), /onUnresolved=\{takeOverRefundReview\}/);
   assert.match(read("PlatformIapManagement.tsx"), /recoveryPending=\{retryRequest !== null\}/);
 });
