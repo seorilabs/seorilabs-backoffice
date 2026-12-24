@@ -11,6 +11,8 @@ import {
 } from "@/lib/platform/access";
 
 const DIR = join(process.cwd(), "src/lib/actions");
+/** 로그인과 로그아웃만 한다. */
+const ALLOWED_OUTSIDE = ["components/AuthButtons.tsx"];
 
 /** 파일의 export async function을 이름별 본문으로 나눈다. */
 function actionsOf(file: string): Array<{ name: string; body: string }> {
@@ -128,4 +130,31 @@ test("역할을 확인하지 않는 서버 동작은 사유가 등록된 것뿐�
     "slack-link.ts:createSlackLinkCode",
     "slack-link.ts:removeSlackLink",
   ]);
+});
+
+test("일반 이슈 동작은 서비스 안쪽에서 현재 역할과 앱 소유를 확인한다", () => {
+  const core = readFileSync(join(process.cwd(), "src/lib/core/general-issues.ts"), "utf8");
+  const access = readFileSync(join(process.cwd(), "src/lib/core/general-issue-access.ts"), "utf8");
+  for (const [name, check] of [
+    ["createGeneralIssueDraftCore", "await requireGeneralIssueAccess("],
+    ["requireOwnedGeneralIssue", "await requireGeneralIssueAccess("],
+    ["editGeneralIssueDraftCore", "await requireOwnedGeneralIssue("],
+    ["discardGeneralIssueDraftCore", "await requireOwnedGeneralIssue("],
+  ] as const) {
+    const start = core.indexOf(`export async function ${name}(`);
+    assert.notEqual(start, -1, name);
+    assert.ok(core.slice(start).split("\nexport ")[0]!.includes(check), `${name}이 ${check}를 호출하지 않는다`);
+  }
+  for (const name of ["registerGeneralIssue", "confirmGeneralIssue"]) {
+    assert.match(bodyOf("general-issues.ts", name), /await requireOwnedGeneralIssue\(draftId, currentActor\)/);
+  }
+  assert.match(access, /assertPlatformWriteAccess\(\{ role: user\.role, allowlisted: user\.allowlisted, isAppOwner: app\.owners\.length > 0 \}\)/);
+});
+
+test("서버 동작은 src/lib/actions에만 둔다", () => {
+  // 위 시험이 이 폴더만 훑으므로, 다른 곳에 서버 동작이 생기면 먼저 여기서 드러나야 한다.
+  const outside = readdirSync(join(process.cwd(), "src"), { recursive: true, encoding: "utf8" })
+    .filter((path) => /\.tsx?$/.test(path) && !path.endsWith(".test.ts") && !path.startsWith("lib/actions/"))
+    .filter((path) => /^\s*["']use server["']/m.test(readFileSync(join(process.cwd(), "src", path), "utf8")));
+  assert.deepEqual(outside.sort(), ALLOWED_OUTSIDE);
 });
