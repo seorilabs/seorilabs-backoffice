@@ -81,14 +81,14 @@ const cronFor=(name:string)=>({namespace:"platform",name,uid:`cron-${name}`,sche
 const k8sRun=(name:string,id:string,status:string,at="2026-10-24T05:02:00Z")=>({id,namespace:"platform",name,cronUid:`cron-${name}`,startedAt:at,scheduledAt:at,completedAt:status === "running" ? null : new Date(Date.parse(at)+30000).toISOString(),status});
 const observeRuns=(m:ReturnType<typeof memory>,crons:ReturnType<typeof cronFor>[],runs:ReturnType<typeof k8sRun>[],at:Date)=>ingestBatchResults({kind:"kubernetes",observedAt:at.toISOString(),cronJobs:crons,runs},at,m.db);
 test("수집 프로세스 실패는 수집결과에만 한 번 보고한다",async()=>{
- const m=memory(),cron=cronFor("backoffice-ait-console-metrics");
+ const m=memory(),cron=cronFor("backoffice-analytics-collect");
  await observeRuns(m,[cron],[],reportingStart);const run=k8sRun(cron.name,"job-1","failed");
  await observeRuns(m,[cron],[run],nowFor("05:03"));await observeRuns(m,[cron],[run],nowFor("05:04"));
  assert.equal(m.incidents.length,1);assert.equal(m.incidents[0].destinationKey,"batch-monitoring");assert.equal(m.events.filter(e=>e.kind === "INCIDENT").length,1);
  assert.ok(!JSON.stringify(m.events).includes("ops-alerts"));
 });
 test("생산자가 같은 실행의 부분 실패를 기록하면 프로세스 성공으로 복구하지 않는다",async()=>{
- const m=memory(),cron=cronFor("backoffice-ait-console-metrics");await observeRuns(m,[cron],[],reportingStart);
+ const m=memory(),cron=cronFor("backoffice-analytics-collect");await observeRuns(m,[cron],[],reportingStart);
  await observeRuns(m,[cron],[k8sRun(cron.name,"failure","failed")],nowFor("05:03"));
  m.events.push({id:"producer",dedupeKey:`incident-observation:collection:${cron.name}:global:partial`,payload:{incidentId:m.incidents[0].id}});
  await observeRuns(m,[cron],[k8sRun(cron.name,"partial","succeeded","2026-10-24T05:04:00Z")],nowFor("05:05"));assert.equal(m.incidents[0].status,"OPEN");

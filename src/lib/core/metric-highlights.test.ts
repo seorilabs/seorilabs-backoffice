@@ -8,10 +8,8 @@ import {
   metricHighlightDedupeKey,
   movementsFromSeries,
   rankMovements,
-  foldConsoleTotals,
   renderHighlightReport,
   type Movement,
-  foldReferrers,
   type PortfolioTotals,
 } from "@/lib/core/metric-highlights";
 
@@ -224,7 +222,6 @@ test("시계열에서 지표별 움직임을 뽑고 미수집 값은 건너뛴�
 
 const TOTALS: PortfolioTotals = {
   ga4Dau: { latest: 1_234, previous: 1_180, apps: 12 },
-  console: { iaaKrw: 45_300, iapKrw: 0, previousIaaKrw: 41_000, listings: 11 },
 };
 
 test("리포트는 중요한 앱과 비교 결론부터 읽히고 원시 처리 건수는 싣지 않는다", () => {
@@ -253,11 +250,6 @@ test("리포트는 중요한 앱과 비교 결론부터 읽히고 원시 처리 
   assert.match(text.split("\n")[0], /크로스워드.*광고 수익.*감소/);
   assert.ok(
     text.includes("GA4 DAU 합계 1,234명 (전일 1,180명 · +4.6%) · 대상 12개 앱"),
-  );
-  assert.ok(
-    text.includes(
-      "콘솔 광고 수익 ₩45,300 (전일 ₩41,000 · +10.5%) · 결제 ₩0 · 대상 11개 리스팅",
-    ),
   );
   assert.ok(text.includes("🟢 **하이라이트**"));
   assert.ok(
@@ -341,68 +333,10 @@ test("전일 합계가 없으면 변화율을 지어내지 않는다", () => {
     refDate: REF,
     totals: {
       ga4Dau: { latest: 100, previous: null, apps: 1 },
-      console: { iaaKrw: 0, iapKrw: 0, previousIaaKrw: 0, listings: 0 },
     },
     movements: [],
   });
   assert.ok(text.includes("GA4 DAU 합계 100명 · 대상 1개 앱"));
-  // 전일 0 에서 나눗셈으로 Infinity 를 만들지 않는다.
-  assert.ok(text.includes("콘솔 광고 수익 ₩0 · 결제 ₩0 · 대상 0개 리스팅"));
-});
-
-test("유입경로는 리스팅 rate 평균이 아니라 유입 수 합으로 다시 계산한다", () => {
-  // 규모가 다른 리스팅의 비율을 평균하면 작은 리스팅이 과대 대표된다.
-  const folded = foldReferrers([
-    {
-      referrer: [
-        { dimension: "검색", value: 1, rate: 0.5 },
-        { dimension: "전체탭", value: 1, rate: 0.5 },
-      ],
-    },
-    { referrer: [{ dimension: "전체탭", value: 98, rate: 1 }] },
-  ]);
-  assert.deepEqual(folded, [
-    { dimension: "전체탭", rate: 99 / 100 },
-    { dimension: "검색", rate: 1 / 100 },
-  ]);
-});
-
-test("유입경로 값이 없거나 형식이 어긋나면 빈 배열로 조용히 빠진다", () => {
-  assert.deepEqual(foldReferrers([]), []);
-  assert.deepEqual(
-    foldReferrers([null, undefined, {}, { referrer: null }]),
-    [],
-  );
-  assert.deepEqual(
-    foldReferrers([{ referrer: [{ dimension: "", value: 5 }] }]),
-    [],
-  );
-  assert.deepEqual(
-    foldReferrers([{ referrer: [{ dimension: "검색", value: 0 }] }]),
-    [],
-  );
-});
-
-test("유입경로가 있으면 요약에 붙고 없으면 줄 자체가 빠진다", () => {
-  const withRef = renderHighlightReport({
-    refDate: REF,
-    totals: {
-      ...TOTALS,
-      referrers: [
-        { dimension: "전체탭", rate: 0.83 },
-        { dimension: "검색", rate: 0.17 },
-      ],
-    },
-    movements: [],
-  });
-  assert.ok(withRef.includes("유입경로: 전체탭 83% · 검색 17%"));
-  assert.ok(
-    !renderHighlightReport({
-      refDate: REF,
-      totals: TOTALS,
-      movements: [],
-    }).includes("유입경로"),
-  );
 });
 
 test("리포트는 기준일 기준 하루 1건이다", () => {
@@ -484,16 +418,6 @@ test("잠정이면 무엇이 빠졌는지를 같은 화면에 적는다 — 09-1
   assert.equal(ga4Line, "GA4 DAU 합계 15명 · 대상 2/9개 앱");
 });
 
-test("합계에서 뺀 오래된 콘솔 리스팅을 드러낸다", () => {
-  const text = renderHighlightReport({
-    refDate: REF,
-    totals: TOTALS,
-    movements: [],
-    consoleStale: ["가로세로 낱말 퍼즐(웹)(2026-08-24)"],
-  });
-  assert.doesNotMatch(text, /합계 제외.*1개/);
-});
-
 test("asOf 가 없으면 기존 표기를 유지한다(원장 백필 전)", () => {
   const text = renderHighlightReport({
     refDate: REF,
@@ -506,116 +430,6 @@ test("asOf 가 없으면 기존 표기를 유지한다(원장 백필 전)", () =
   );
   assert.ok(text.includes("· 대상 12개 앱"), text);
 });
-
-// ── 콘솔 축 분리 ──────────────────────────────────────────────────────────
-// 콘솔은 cron 이 아니라 push 라 리스팅마다 최신일이 다르다(실측 1~21일). GA4 기준일에
-// 억지로 맞추면 며칠 지난 값이 "어제 수치"로 둔갑하고, 리스팅마다 자기 최신 행을
-// 더하면 서로 다른 날짜가 한 합계에 섞인다.
-
-const listing = (
-  label: string,
-  rows: Array<{ date: string; iaa: number }>,
-) => ({
-  app: { id: label, slug: label, displayName: label, type: "APP" as const },
-  miniAppId: 1,
-  label,
-  listingLabel: null,
-  rowsDesc: rows.map((row) => ({
-    date: new Date(`${row.date}T00:00:00.000Z`),
-    dau: null,
-    newUsers: null,
-    iaaEarningKrw: row.iaa,
-    iapTrxAmountKrw: 0,
-    iapSettlementKrw: 0,
-    payingUsers: 0,
-    raw: null,
-  })),
-});
-
-test("콘솔 합계는 자기 확정일 하나로 모인다", () => {
-  const out = foldConsoleTotals(
-    [
-      listing("A", [
-        { date: "2026-09-12", iaa: 100 },
-        { date: "2026-09-11", iaa: 90 },
-      ]),
-      listing("B", [
-        { date: "2026-09-12", iaa: 40 },
-        { date: "2026-09-11", iaa: 30 },
-      ]),
-      // 하루 늦은 리스팅은 합계에서 빠진다. 다른 날짜를 같은 합계에 섞지 않는다.
-      listing("C", [{ date: "2026-09-11", iaa: 500 }]),
-    ],
-    "2026-09-13",
-  );
-  assert.equal(out.consoleRefDate, "2026-09-12");
-  assert.equal(out.totals.iaaKrw, 140);
-  assert.equal(out.totals.listings, 2);
-  assert.equal(out.totals.previousIaaKrw, 120);
-  assert.deepEqual(out.stale, ["C(2026-09-11)"]);
-});
-
-test("확정일 전날 행이 하나라도 없으면 전일 합을 내지 않는다", () => {
-  const out = foldConsoleTotals(
-    [
-      listing("A", [
-        { date: "2026-09-12", iaa: 100 },
-        { date: "2026-09-11", iaa: 90 },
-      ]),
-      listing("B", [{ date: "2026-09-12", iaa: 40 }]),
-    ],
-    "2026-09-13",
-  );
-  assert.equal(out.totals.previousIaaKrw, null);
-});
-
-test("전부 오래됐으면 합계를 내지 않고 전량을 드러낸다", () => {
-  // 21일 지난 수익을 매일 다시 더하면 선이 평평하다가 push 가 온 날 튄다.
-  const out = foldConsoleTotals(
-    [listing("A", [{ date: "2026-08-24", iaa: 900 }])],
-    "2026-09-13",
-  );
-  assert.equal(out.consoleRefDate, null);
-  assert.equal(out.totals.listings, 0);
-  assert.equal(out.totals.iaaKrw, 0);
-  assert.deepEqual(out.stale, ["A(2026-08-24)"]);
-});
-
-test("콘솔 확정일이 GA4 기준일과 다르면 그 사실을 적는다", () => {
-  const text = renderHighlightReport({
-    refDate: REF,
-    totals: TOTALS,
-    movements: [],
-    consoleRefDate: "2026-08-26",
-  });
-  assert.ok(text.includes("· 콘솔 기준 2026-08-26"), text);
-  // 같으면 중복이라 적지 않는다.
-  const same = renderHighlightReport({
-    refDate: REF,
-    totals: TOTALS,
-    movements: [],
-    consoleRefDate: REF,
-  });
-  assert.ok(!same.includes("콘솔 기준"), same);
-});
-
-
-test("새 부분 행의 미확인 매출로 0원이나 감소율을 만들지 않는다", () => {
-  const one = listing("partial", [{ date: REF, iaa: 9 }]);
-  const row = { ...one.rowsDesc[0], iaaEarningKrw: null, iapTrxAmountKrw: null };
-  const out = foldConsoleTotals([{ ...one, rowsDesc: [row] }], REF);
-  assert.equal(out.totals.iaaKrw, null); assert.equal(out.totals.iapKrw, null);
-  assert.equal(out.totals.previousIaaKrw, null);
-});
-
-test("당일 광고가 빠진 리스팅의 전일 금액으로 거짓 감소율을 만들지 않는다", () => {
-  const a = listing("A", [{ date: "2026-10-16", iaa: 0 }, { date: "2026-10-15", iaa: 5000 }]);
-  const b = listing("B", [{ date: "2026-10-16", iaa: 100 }, { date: "2026-10-15", iaa: 100 }]);
-  const rows = [{ ...a.rowsDesc[0], iaaEarningKrw: null }, a.rowsDesc[1]];
-  const out = foldConsoleTotals([{ ...a, rowsDesc: rows }, b], "2026-10-16");
-  assert.equal(out.totals.iaaKrw, null);
-});
-
 
 test("일간 출시 기록은 내부 식별자 대신 앱, 마켓, 확인한 상태를 보여 준다", async () => {
   const opaqueIds = ["0123456789abcdef".repeat(4), "f8fe3c3c-29ed-4b4d-8cbb-8cb667b6baf0"];

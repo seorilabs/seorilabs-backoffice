@@ -22,10 +22,10 @@ import {
   type MetricObservationState,
   type MetricSource,
 } from "@/lib/analytics/observation";
-import { consoleCoverageTargets, ga4CoverageTargets } from "@/lib/analytics/targets";
+import { ga4CoverageTargets } from "@/lib/analytics/targets";
 
 // 수집 원장. (소스 × 대상 × 기준일) 칸을 관측했는지만 기록한다 — 지표 값의 정본은
-// 여전히 AppMetricDaily/AppConsoleMetricDaily 다.
+// 여전히 AppMetricDaily 다.
 //
 // 원장이 없던 동안 "행 없음"은 네 가지를 한꺼번에 뜻했다. 진짜 활동 0, export 미착지,
 // 쿼리 실패, 애초에 수집 대상 아님. 그래서 합계의 분모가 날마다 흔들렸고 발행 수치가
@@ -34,7 +34,7 @@ import { consoleCoverageTargets, ga4CoverageTargets } from "@/lib/analytics/targ
 export interface ObservationInput {
   source: MetricSource;
   appId: string;
-  /** 콘솔 miniAppId. 앱 단위 소스는 생략(0). */
+  /** 앱보다 작은 단위로 수집하는 소스만 채운다. 앱 단위 소스는 생략(0). */
   listingId?: number;
   day: string;
   state: MetricObservationState;
@@ -133,18 +133,9 @@ export async function recordObservations(
       observations,
     };
     const identity = { source: part.source, appId: part.appId, listingId: part.listingId, day: toDbDay(part.day) };
-    if (part.source === "ait_console" && part.state === "not_landed") {
-      // 콘솔의 행 부재는 백필 추정이다. 동시 수집을 포함해 기존 관측·실패 기록을 덮지 않는다.
-      try { await prisma.metricCollectionLedger.create({ data: { ...identity, ...data } }); }
-      catch (error) {
-        if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2002") throw error;
-        continue;
-      }
-    } else if (part.state === "failed" || (part.source === "ait_console" && part.state === "empty")) {
-      // 선행 조회 뒤 다른 수집이 observed로 바꿔도 원자적 조건으로 보존한다. 콘솔의 활동 0도
-      // 이미 값을 저장한 칸을 덮지 않는다.
-      const kept = part.state === "failed" ? ["observed", "empty"] : ["observed"];
-      const updated = await prisma.metricCollectionLedger.updateMany({ where: { ...identity, state: { notIn: kept } }, data });
+    if (part.state === "failed") {
+      // 선행 조회 뒤 다른 수집이 observed로 바꿔도 원자적 조건으로 보존한다.
+      const updated = await prisma.metricCollectionLedger.updateMany({ where: { ...identity, state: { notIn: ["observed", "empty"] } }, data });
       if (updated.count === 0) {
         try { await prisma.metricCollectionLedger.create({ data: { ...identity, ...data } }); }
         catch (error) {
@@ -283,31 +274,6 @@ async function ga4Weights(
   }));
 }
 
-async function consoleWeights(
-  targets: readonly { appId: string; listingId: number; targetKey: string }[],
-  from: string,
-  db: Prisma.TransactionClient = prisma,
-): Promise<AsOfTarget[]> {
-  const rows = await db.appConsoleMetricDaily.findMany({
-    where: { appId: { in: targets.map((t) => t.appId) }, date: { gte: toDbDay(from) } },
-    select: { appId: true, miniAppId: true, iaaEarningKrw: true },
-  });
-  const byListing = new Map<string, number[]>();
-  for (const row of rows) {
-    const key = `${row.appId}${SEP}${row.miniAppId}`;
-    const list = byListing.get(key) ?? [];
-    if (row.iaaEarningKrw != null) list.push(row.iaaEarningKrw);
-    byListing.set(key, list);
-  }
-  return targets.map((target) => ({
-    targetKey: target.targetKey,
-    weight: Math.max(
-      WEIGHT_FLOOR,
-      medianOf(byListing.get(`${target.appId}${SEP}${target.listingId}`) ?? []),
-    ),
-  }));
-}
-
 async function cellsFor(
   source: MetricSource,
   targets: readonly { appId: string; listingId: number; targetKey: string }[],
@@ -338,41 +304,23 @@ async function cellsFor(
   });
 }
 
-export interface MetricAsOf {
-  ga4: AsOfResolution | null;
-  console: AsOfResolution | null;
-}
-
-/**
- * 소스별 기준일과 완결 판정. 콘솔은 자기 확정일을 따로 낸다 — GA4 기준일에 억지로
- * 맞추면 며칠 지난 값이 "어제 수치"로 둔갑한다.
- */
+/** GA4 기준일과 완결 판정. */
 export async function metricAsOf(input: {
   now: Date;
   requested?: string | null;
   maxLookbackDays?: number;
-}, db: Prisma.TransactionClient = prisma): Promise<MetricAsOf> {
+}, db: Prisma.TransactionClient = prisma): Promise<AsOfResolution | null> {
   const today = metricDayOf(input.now);
   const lookback = Math.max(1, input.maxLookbackDays ?? 1);
   const days = metricDayWindow(shiftMetricDay(today, -1), lookback);
   const weightFrom = shiftMetricDay(today, -(lookback + WEIGHT_DAYS));
 
-  const [ga4Targets, consoleTargets] = await Promise.all([
-    ga4CoverageTargets(db),
-    consoleCoverageTargets(db),
+  const { targets } = await ga4CoverageTargets(db);
+  const [weighted, cells] = await Promise.all([
+    ga4Weights(targets, weightFrom, db),
+    cellsFor("ga4", targets, days, db),
   ]);
-  const [ga4Weighted, consoleWeighted, ga4Cells, consoleCells] = await Promise.all([
-    ga4Weights(ga4Targets.targets, weightFrom, db),
-    consoleWeights(consoleTargets.targets, weightFrom, db),
-    cellsFor("ga4", ga4Targets.targets, days, db),
-    cellsFor("ait_console", consoleTargets.targets, days, db),
-  ]);
-
-  const common = { today, requested: input.requested, maxLookbackDays: lookback };
-  return {
-    ga4: resolveAsOf({ ...common, targets: ga4Weighted, cells: ga4Cells }),
-    console: resolveAsOf({ ...common, targets: consoleWeighted, cells: consoleCells }),
-  };
+  return resolveAsOf({ today, requested: input.requested, maxLookbackDays: lookback, targets: weighted, cells });
 }
 
 export interface DayCoverage {

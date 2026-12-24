@@ -5,7 +5,7 @@ import { ToolCatalog, WorkspaceSection } from "@/components/app-ops/WorkspaceUi"
 import { toolsForSection } from "@/lib/app-ops/manifest";
 import { visibleAppWhere } from "@/lib/domain/app-visibility";
 import { dbDay } from "@/lib/analytics/metric-day";
-import { primaryListingForSlug } from "@/lib/analytics/ait-apps";
+import { AIT_METRICS_ENDED_LABEL, primaryListingForSlug } from "@/lib/analytics/ait-apps";
 import { prisma } from "@/lib/prisma";
 import { env } from "@/lib/env";
 import { resolvedPlatformAppId } from "@/lib/platform/app-id";
@@ -56,7 +56,7 @@ export default async function CommercePage({ params }: { params: Promise<{ id: s
     <div className="space-y-8">
       <WorkspaceSection
         title="IAP 현황"
-        description="AppsInToss 콘솔의 결제 거래액, 정산액과 결제 사용자 최신 스냅샷입니다."
+        description={`앱인토스 콘솔에서 마지막으로 확인한 결제 거래액, 정산액과 결제 사용자입니다. ${AIT_METRICS_ENDED_LABEL}`}
       >
         <div className="grid gap-3 sm:grid-cols-3">
           <CommerceCard

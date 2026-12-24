@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { prisma } from "@/lib/prisma";
 import { prepareDailyReport, publishDailyReport, correctDailyReport } from "@/lib/report/daily-publication";
 import { getOrgReport } from "@/lib/core/org-report";
+import { serializeMovement } from "@/lib/core/org-report-schema";
+import { evaluateMovement } from "@/lib/core/metric-highlights";
 import { toDbDay, metricDayWindow } from "@/lib/analytics/metric-day";
 import { dailyReportCsv } from "@/lib/report/daily-csv";
 import { reportDecision } from "@/lib/notifications/report-policy";
@@ -55,13 +57,29 @@ async function main() {
   assert.equal(delivery.providerMessageId, "qa-provider-message");
   assert.equal(await prisma.notificationEvent.count({ where: { dedupeKey: initialEvent.dedupeKey } }), 1);
   assert.equal((await correctDailyReport(new Date("2026-09-01T02:16:00Z"), date)).action, "none");
+  // 앱인토스 수집을 끝내기 전에 발행한 보고서. 다시 계산해도 정정으로 다시 보내지 않는다.
+  const ended = structuredClone(corrected!.doc);
+  ended.summary.console = { iaaKrw: 1200, iaaPrevKrw: 1000, iapTrxKrw: 300, iapSettlementKrw: 210, payingUsers: 1, listings: 1 };
+  ended.consoleMeta = { refDate: date, lagDays: 0, listings: 1, onRefDate: 1, missing: [] };
+  ended.referrers = [{ dimension: "검색", rate: 1 }];
+  ended.apps.find((row) => row.slug === id)!.listings.push({ miniAppId: 1, label: null, date, lagDays: 0, dau: 30, newUsers: 2, iaaKrw: 1200, iapTrxKrw: 300, payingUsers: 1 });
+  ended.movements.push(serializeMovement(evaluateMovement({ label: "=QA 고정 입력", metricKey: "console_dau", latest: 30, baseline: 10, date })));
+  Object.assign(ended.edition!.trend.at(-1)!, { consoleDau: 30, consoleIaaKrw: 1200, consoleIapTrxKrw: 300 });
+  ended.edition!.sources.push({ ...ended.edition!.sources[0], source: "ait_console", reportType: "이용자·광고·결제", state: "failed" });
+  await prisma.orgReportDaily.update({ where: { date: toDbDay(date) }, data: { report: JSON.parse(JSON.stringify(ended)) } });
+  assert.equal((await getOrgReport(date))?.doc.summary.console.iaaKrw, 1200, "앱인토스 값이 있는 발행본을 읽을 수 있어야 합니다.");
+  assert.equal((await correctDailyReport(new Date("2026-09-01T02:16:10Z"), date)).action, "none", "앱인토스 수집 종료는 정정 사유가 아닙니다.");
   const csv = dailyReportCsv(corrected!.doc, 2);
   assert.ok(csv.includes("999"));
   assert.ok(csv.includes("'=QA 고정 입력"), "CSV의 앱 이름을 수식으로 실행하면 안 됩니다.");
   await prisma.appMetricDaily.update({ where: { appId_date: { appId: app.id, date: toDbDay("2026-08-30") } }, data: { cohortUsers: 10, d1Users: 2, d1Pct: 20 } });
   const maturity = await correctDailyReport(new Date("2026-09-01T02:16:30Z"), date);
   assert.equal(maturity.action, "corrected", "성숙한 코호트의 새 관측도 새 버전에 보존합니다.");
-  assert.ok((await getOrgReport(date))?.doc.edition?.changes.some((row) => row.label.includes("코호트")));
+  const matured = (await getOrgReport(date))!.doc;
+  assert.ok(matured.edition?.changes.some((row) => row.label.includes("코호트")));
+  assert.ok(!matured.edition?.changes.some((row) => row.label.includes("토스")));
+  assert.equal(matured.summary.console.iaaKrw, 1200, "GA4 정정은 발행 당시 앱인토스 값을 지우지 않습니다.");
+  assert.equal(matured.edition?.trend.at(-1)?.consoleDau, 30);
   await prisma.metricCollectionLedger.updateMany({ where: { appId: app.id, day: toDbDay(date), source: "ga4" }, data: { state: "not_landed", sealed: false } });
   await correctDailyReport(new Date("2026-09-01T02:17:00Z"), date);
   const missing = await getOrgReport(date);
@@ -78,6 +96,6 @@ async function main() {
   await prisma.orgReportDaily.create({ data: { date: toDbDay(legacyDate), version: 1, schemaVersion: 1, report: JSON.parse(JSON.stringify(legacyDoc)) } });
   await assert.rejects(publishDailyReport(new Date("2026-09-02T02:00:00Z"), legacyDate), /REPORT_ALREADY_PUBLISHED/);
   assert.equal((await correctDailyReport(new Date("2026-09-02T02:00:00Z"), legacyDate)).action, "none");
-  console.log(JSON.stringify({ ok: true, preparationId: prepared.preparationId, cutoff: "passed", duplicate: "passed", lateInput: "passed", immutableVersion: "passed", correctionAndMessageReuse: "passed", missingIsNotZero: "passed", csv: "passed", preparationFallback: "passed" }));
+  console.log(JSON.stringify({ ok: true, preparationId: prepared.preparationId, cutoff: "passed", duplicate: "passed", lateInput: "passed", immutableVersion: "passed", correctionAndMessageReuse: "passed", missingIsNotZero: "passed", csv: "passed", endedConsoleKept: "passed", preparationFallback: "passed" }));
 }
 main().catch((error) => { console.error(error); process.exitCode = 1; }).finally(() => prisma.$disconnect());

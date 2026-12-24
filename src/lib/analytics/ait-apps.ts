@@ -1,14 +1,16 @@
-// AppsInToss 콘솔 지표 수집 대상(미니앱 리스팅) 매핑.
+// AppsInToss 미니앱 리스팅 매핑. 콘솔 지표 수집은 2026-12-24에 끝냈고, 이 표는 앱 등록 매핑과
+// 저장된 과거 지표를 리스팅별로 보여 주는 데 쓴다.
 // 한 App(=repo)이 콘솔에 여러 미니앱으로 등록될 수 있다(예: crossword-puzzle 웹 36555 +
 // 네이티브 게임 56407). 그래서 정본은 "리스팅 목록"(AIT_LISTINGS)이며, App↔miniApp 은 1:N 이다.
 // 진실원본은 DB(App.aitWorkspaceId + App.aitMiniAppId = primary 리스팅)이나, 다중 리스팅과
-// 아직 DB 에 안 채워진 앱을 위해 코드 표를 둔다. 이 표는 세 곳에서 정본으로 쓰인다.
-//   1) ingest(console-metrics-collect): push 페이로드의 slug/miniAppId 를 App 으로 해석할 때 보조.
-//   2) 동기화 상태(getConsoleSyncStatus): 리스팅별 마지막 저장 날짜 판정.
-//   3) 로컬 푸셔(runbook): slug/miniAppId → 콘솔 dashboard_* 조회 대상.
+// 아직 DB 에 안 채워진 앱을 위해 코드 표를 둔다.
 //
 // 콘솔 워크스페이스는 현재 단일("서일환의 팀 작업공간", 38345). 다계정으로 늘면 리스팅별
 // workspaceId 를 분리 저장한다. 표에는 콘솔에 등록된 미니앱(status OPEN/PREPARE)을 넣는다.
+
+/** 콘솔 지표를 마지막으로 수집한 날. 과거 자료를 보이는 화면마다 표시한다. */
+export const AIT_METRICS_ENDED_ON = "2026-12-24";
+export const AIT_METRICS_ENDED_LABEL = `수집 종료(${AIT_METRICS_ENDED_ON})`;
 
 export const AIT_WORKSPACE_ID = 38345;
 
@@ -54,11 +56,6 @@ export const AIT_LISTINGS: AitListing[] = [
   { appSlug: "vernhald", miniAppId: 95907, label: "vernhald", primary: true },
   { appSlug: "jangi", miniAppId: 101985, label: "jangi", primary: true },
 ];
-
-/** 콘솔에는 운영 중으로 남아 있지만 일부러 수집하지 않는 미니앱. 연결 누락 점검에서 뺀다. */
-export const AIT_EXCLUDED_MINI_APPS: ReadonlySet<number> = new Set([
-  36976, // vocab-swipe: 운영을 종료해 수집에서 제외했다(#255).
-]);
 
 /** App 당 primary 리스팅의 miniAppId 표(slug → miniAppId). seed/단일값 조회의 하위호환 경로. */
 export const AIT_MINIAPP_BY_SLUG: Record<string, number> = Object.fromEntries(

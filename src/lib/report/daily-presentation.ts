@@ -4,6 +4,7 @@ import { METRIC_SPECS } from "@/lib/core/metric-highlights";
 import type { OrgReportDocument } from "@/lib/core/org-report-schema";
 import { sourceStateLabel } from "@/lib/insights/collection";
 import { shiftMetricDay } from "@/lib/analytics/metric-day";
+import { isConsoleSource } from "./ended-console";
 import { TREND, bold, changeMark, count, plainName, shortDay } from "./digest-format";
 
 function canonicalFact(_key: string, value: unknown): unknown {
@@ -53,7 +54,8 @@ function reportFacts(doc: OrgReportDocument) {
     cohorts: doc.edition?.cohorts,
     costs: doc.costs ? { month: doc.costs.month, figures: doc.costs.figures, summaryLines: doc.costs.summaryLines, warnings: doc.costs.warnings } : null,
     providerMetrics: doc.edition?.providerMetrics.map((series) => ({ ...series, points: series.points.map((point) => ({ ...point, runId: undefined, sourceHash: undefined, sourceUri: undefined, configRevisionId: undefined })) })),
-    sources: doc.edition?.sources.map(({ slug, source, reportType, account, state, dataThrough }) => ({ slug, source, reportType, account, state, dataThrough: dataThrough && dataThrough > doc.refDate ? doc.refDate : dataThrough })),
+    // 수집이 끝난 앱인토스의 상태는 새로 계산하지 않으므로 정정 사유가 아니다.
+    sources: doc.edition?.sources.filter((row) => !isConsoleSource(row)).map(({ slug, source, reportType, account, state, dataThrough }) => ({ slug, source, reportType, account, state, dataThrough: dataThrough && dataThrough > doc.refDate ? doc.refDate : dataThrough })),
     actions: doc.edition?.actions,
     context: doc.edition?.context,
   };

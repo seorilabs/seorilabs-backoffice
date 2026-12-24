@@ -11,7 +11,7 @@
 // 축을 KST 로 잡는 이유:
 //   - GA4 export 의 event_date 는 property 보고 타임존의 달력일이고, 대상 앱의
 //     property 는 모두 Asia/Seoul 이다(1회성 timezone-probe 로 확인한다).
-//   - AppsInToss 콘솔 지표의 기준일도 KST 다(schema.prisma 의 AppConsoleMetricDaily 주석).
+//   - 저장된 AppsInToss 콘솔 지표의 기준일도 KST 다(schema.prisma 의 AppConsoleMetricDaily 주석).
 //   - 운영 요약도 KST 달력일을 쓴다.
 // 즉 축이 KST 인 것은 우연이 아니라 계약이다. 반대로 PlatformUserMetricSample 은
 // 시각(instant) 축이라 이 달력일 격자에 넣지 않는다.

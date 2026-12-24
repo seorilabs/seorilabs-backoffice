@@ -1,6 +1,6 @@
 
 const labels: Record<string, string> = {
-  "book-sales-kdp": "KDP 판매 보고서 수집", "backoffice-ait-console-metrics": "앱인토스 지표 수집",
+  "book-sales-kdp": "KDP 판매 보고서 수집",
   "backoffice-analytics-collect": "앱 사용 지표 수집", "backoffice-analytics-recollect": "앱 사용 지표 재집계",
   "backoffice-analytics-report": "앱 사용 지표 보고", "backoffice-app-content-analytics-collect": "앱 콘텐츠 지표 수집",
   "backoffice-automation-scheduler": "자동 작업 대기열 점검", "backoffice-batch-observer": "예약 작업 감시",

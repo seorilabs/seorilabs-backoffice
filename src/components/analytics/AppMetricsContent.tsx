@@ -14,7 +14,7 @@ import { ContentSection, ContentMarketTabs } from "@/components/analytics/AppCon
 import { resolveAppContentSpec } from "@/lib/app-ops/content-spec";
 import { parseMarket } from "@/lib/analytics/market";
 import type { ContentMetricSnapshot } from "@/lib/analytics/content-source";
-import { listingsForSlug } from "@/lib/analytics/ait-apps";
+import { AIT_METRICS_ENDED_LABEL, listingsForSlug } from "@/lib/analytics/ait-apps";
 import { ConsoleSection, type ConsoleMetricDaily } from "@/components/analytics/ConsolePanels";
 
 const WINDOW = 28;
@@ -110,8 +110,7 @@ export async function AppMetricsContent({
   );
 }
 
-// AppsInToss 콘솔 지표 섹션(온디맨드 수집). GA4 유무와 무관하게 렌더 — 콘솔 데이터가 있으면
-// 카드/추이/유입경로/데모를, 없으면 안내를 보인다. 한 App 에 콘솔 리스팅이 여럿이면(예:
+// 앱인토스 콘솔의 과거 지표 섹션. 수집을 끝냈으므로 저장된 자료가 있는 앱에만 보인다. 한 App 에 콘솔 리스팅이 여럿이면(예:
 // crossword-puzzle 웹+네이티브 게임) 리스팅별로 섹션을 나눠 보인다.
 async function ConsoleMetricsSection({ appId, slug }: { appId: string; slug: string }) {
   const listings = listingsForSlug(slug);
@@ -120,6 +119,8 @@ async function ConsoleMetricsSection({ appId, slug }: { appId: string; slug: str
     orderBy: { date: "desc" },
     take: WINDOW * Math.max(1, listings.length),
   })) as unknown as (ConsoleMetricDaily & { miniAppId: number })[];
+
+  if (!rowsDesc.length) return null;
 
   // 리스팅이 0~1개면 단일 섹션(기존 동작). 여럿이면 리스팅별로 필터해 각각 렌더.
   const multi = listings.length > 1;
@@ -134,7 +135,7 @@ async function ConsoleMetricsSection({ appId, slug }: { appId: string; slug: str
   return (
     <div className="border-t border-neutral-200 pt-6">
       <div className="mb-3 text-sm font-semibold text-neutral-800">
-        AppsInToss 콘솔 지표
+        앱인토스 콘솔 지표 · {AIT_METRICS_ENDED_LABEL}
         {!multi && rowsDesc.length > 0 && (
           <span className="font-normal text-neutral-400"> (기준일 {dbDay(rowsDesc[0].date)})</span>
         )}

@@ -1,6 +1,5 @@
 import { activeGa4ConfigSelect } from "@/lib/ga4/config";
 import { storeLabel } from "@/lib/store-reviews/shape";
-import { sumConsoleValues } from "@/lib/analytics/console-values";
 import type { AppType, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { resolveGa4Target } from "@/lib/ga4/datasets";
@@ -14,12 +13,11 @@ import {
 } from "@/lib/analytics/metric-day";
 import { metricAsOf } from "@/lib/analytics/coverage";
 import type { AsOfResolution } from "@/lib/analytics/as-of";
-import { listingsForSlug, resolveAitTarget } from "@/lib/analytics/ait-apps";
 import { visibleAppWhere } from "@/lib/domain/app-visibility";
 import { count, pct, won } from "@/lib/format/units";
 
-// 서리 일일 지표 하이라이트·로우라이트. GA4(AppMetricDaily)와 AppsInToss 콘솔
-// (AppConsoleMetricDaily)의 저장된 스냅샷만 읽어 "어제 무엇이 크게 움직였는가"를 추린다.
+// 서리 일일 지표 하이라이트·로우라이트. GA4(AppMetricDaily)의 저장된 스냅샷만 읽어
+// "어제 무엇이 크게 움직였는가"를 추린다.
 // 전량 나열은 같은 #app-ops 에 먼저 게시되는 지표 리포트가 맡는다. 여기서는 판단만 남긴다.
 //
 // 판정은 전부 결정적이다. 최신값을 직전 7일 중앙값과 비교하고, 표본이 작은 앱을
@@ -30,14 +28,6 @@ const BASELINE_DAYS = 7;
 /** 기준선을 세우는 데 필요한 최소 관측일. 이보다 적으면 판정하지 않는다. */
 const MIN_BASELINE_POINTS = 4;
 const TOP_N = 5;
-/**
- * 콘솔 합계에 넣을 수 있는 스냅샷의 최대 나이(일). 콘솔은 cron 이 아니라 사람·에이전트
- * push 라 리스팅마다 최신일이 다르고, 지금 실측으로 1~21일까지 벌어져 있다. 나이를
- * 따지지 않고 각 리스팅의 최신 행을 더하면 21일 지난 수익이 매일 "오늘 합계"에 다시
- * 계상된다. 평평하다가 push 가 오면 튀는 선이 그렇게 만들어졌다.
- */
-export const CONSOLE_STALE_DAYS = 3;
-
 export type MovementSource = "GA4" | "콘솔";
 
 export interface MetricSpec {
@@ -95,6 +85,7 @@ export const METRIC_SPECS: MetricSpec[] = [
     minAbsDelta: 5,
     format: (value: number) => count(value, "회"),
   },
+  // 앱인토스 수집은 2026-12-24에 끝났다. 아래 세 지표는 과거 발행본의 판정을 표시할 때만 쓴다.
   {
     key: "console_dau",
     ko: "토스 DAU",
@@ -250,40 +241,6 @@ function movementLine(
   return `${index + 1}. **${movement.label}** · ${spec.source} ${spec.ko} ${value} (기준 ${base}, ${delta})${stamp}`;
 }
 
-/** 콘솔 유입경로 한 항목(검색/전체탭 등). 비율은 0~1. */
-export interface ReferrerShare {
-  dimension: string;
-  rate: number;
-}
-
-/** 콘솔 raw.referrer 를 리스팅 합산으로 접는다. 값이 없으면 빈 배열. */
-export function foldReferrers(raws: ReadonlyArray<unknown>): ReferrerShare[] {
-  const weight = new Map<string, number>();
-  for (const raw of raws) {
-    const rows = (raw as { referrer?: unknown } | null)?.referrer;
-    if (!Array.isArray(rows)) continue;
-    for (const row of rows) {
-      const dimension = (row as { dimension?: unknown })?.dimension;
-      const value = (row as { value?: unknown })?.value;
-      if (
-        typeof dimension !== "string" ||
-        !dimension ||
-        typeof value !== "number" ||
-        value <= 0
-      )
-        continue;
-      weight.set(dimension, (weight.get(dimension) ?? 0) + value);
-    }
-  }
-  const total = [...weight.values()].reduce((sum, v) => sum + v, 0);
-  if (total <= 0) return [];
-  // 비율은 리스팅별 rate 평균이 아니라 유입 수 합으로 다시 계산한다. 규모가 다른
-  // 리스팅의 비율을 평균하면 작은 리스팅이 과대 대표된다.
-  return [...weight.entries()]
-    .map(([dimension, value]) => ({ dimension, rate: value / total }))
-    .sort((a, b) => b.rate - a.rate);
-}
-
 export interface PortfolioTotals {
   /**
    * 기준일 GA4 DAU 합과 그 전날 합. 전날은 "직전 행"이 아니라 정확히 하루 전이며,
@@ -291,15 +248,6 @@ export interface PortfolioTotals {
    * 비교하면 변화율이 실제보다 부풀고, 그것이 헤드라인에 그대로 나간다.
    */
   ga4Dau: { latest: number; previous: number | null; apps: number };
-  /** 콘솔 광고 수익·결제 거래액 합(CONSOLE_STALE_DAYS 안의 스냅샷을 가진 리스팅만). */
-  console: {
-    iaaKrw: number | null;
-    iapKrw: number | null;
-    previousIaaKrw: number | null;
-    listings: number;
-  };
-  /** 콘솔 유입경로 비중(합산). 수집 값이 없으면 빈 배열이라 줄 자체가 빠진다. */
-  referrers?: ReferrerShare[];
 }
 
 function totalLine(
@@ -327,10 +275,6 @@ export function renderHighlightReport(input: {
   asOf?: AsOfResolution | null;
   /** 기준일 스냅샷이 없는 앱 이름(표시용). */
   gapNames?: readonly string[];
-  /** 스냅샷이 합계 기준에서 벗어나 뺀 콘솔 리스팅("라벨(날짜)"). */
-  consoleStale?: readonly string[];
-  /** 콘솔이 세운 자기 확정일. GA4 기준일과 다르면 그 사실을 콘솔 줄에 적는다. */
-  consoleRefDate?: string | null;
   context?: readonly string[];
   /** LLM 해설(선택). 생성 실패 시 없이 나간다 — 리포트를 LLM 가용성에 묶지 않는다. */
   narrative?: string | null;
@@ -373,32 +317,6 @@ export function renderHighlightReport(input: {
       pctChange(totals.ga4Dau.latest, totals.ga4Dau.previous),
     ) + appScope,
   );
-  lines.push(
-    totalLine(
-      "콘솔 광고 수익",
-      won(totals.console.iaaKrw),
-      totals.console.previousIaaKrw == null
-        ? null
-        : won(totals.console.previousIaaKrw),
-      totals.console.iaaKrw == null ? null : pctChange(totals.console.iaaKrw, totals.console.previousIaaKrw),
-    ) +
-      ` · 결제 ${won(totals.console.iapKrw)} · 대상 ${totals.console.listings}개 리스팅` +
-      // 콘솔은 자기 확정일을 따로 내건다. GA4 기준일과 같으면 중복이라 적지 않는다.
-      (input.consoleRefDate && input.consoleRefDate !== input.refDate
-        ? ` · 콘솔 기준 ${input.consoleRefDate}`
-        : ""),
-  );
-
-  const referrers = totals.referrers ?? [];
-  if (referrers.length > 0) {
-    lines.push(
-      `유입경로: ${referrers
-        .slice(0, 4)
-        .map((item) => `${item.dimension} ${(item.rate * 100).toFixed(0)}%`)
-        .join(" · ")}`,
-    );
-  }
-
   const highlights = rankMovements(input.movements, "highlight").slice(
     0,
     TOP_N,
@@ -451,12 +369,6 @@ const GA4_METRIC_PICKERS = [
   { key: "ga4_ad_completions", pick: (row: Ga4Row) => row.adCompletions },
 ];
 
-const CONSOLE_METRIC_PICKERS = [
-  { key: "console_dau", pick: (row: ConsoleRow) => row.dau },
-  { key: "console_iaa", pick: (row: ConsoleRow) => row.iaaEarningKrw },
-  { key: "console_iap", pick: (row: ConsoleRow) => row.iapTrxAmountKrw },
-];
-
 export interface Ga4Row {
   cohortUsers?: number | null;
   d1Users?: number | null;
@@ -469,18 +381,6 @@ export interface Ga4Row {
   dauAndroid: number;
   dauIos: number;
   dauWeb: number;
-}
-
-export interface ConsoleRow {
-  avgSessionSec?:number|null;
-  date: Date;
-  dau: number | null;
-  newUsers: number | null;
-  iaaEarningKrw: number | null;
-  iapTrxAmountKrw: number | null;
-  iapSettlementKrw: number | null;
-  payingUsers: number | null;
-  raw?: unknown;
 }
 
 /** 시계열(최신순) → 지표별 움직임. 최신 행이 없으면 아무것도 만들지 않는다. */
@@ -561,17 +461,6 @@ export interface Ga4AppSeries {
   rowsDesc: Ga4Row[];
 }
 
-/** 콘솔 리스팅 하나의 시계열(최신순). 온디맨드 push 라 최신 행의 날짜가 기준일보다 늦을 수 있다. */
-export interface ConsoleListingSeries {
-  app: { id: string; slug: string; displayName: string; type: AppType };
-  miniAppId: number;
-  /** 리포트 표기용 라벨. 다중 리스팅이면 "앱명(리스팅)" 형태. */
-  label: string;
-  /** 다중 리스팅 구분 라벨(단일 리스팅이면 null). */
-  listingLabel: string | null;
-  rowsDesc: ConsoleRow[];
-}
-
 /**
  * 하이라이트 판정에 쓰인 적재·판정 결과 일체. Slack 리포트와 Org 종합 보고서 스냅샷이
  * 같은 계산 결과를 공유하기 위해 원시 시계열까지 함께 담는다(재질의 없이 분해 생성).
@@ -589,95 +478,10 @@ export interface HighlightData {
   ga4Series: Ga4AppSeries[];
   /** 기준일 스냅샷이 없어 ga4Series 에 들어가지 못한 앱. */
   ga4Gaps: Ga4AppGap[];
-  consoleSeries: ConsoleListingSeries[];
-  /** 콘솔 대상이지만 push 수집이 한 번도 없는 리스팅 라벨. */
-  consoleMissing: string[];
-  /** 스냅샷이 합계 기준에서 벗어나 뺀 리스팅("라벨(날짜)"). */
-  consoleStale: string[];
-  /**
-   * 콘솔이 세운 자기 확정일. GA4 기준일과 다를 수 있다 — 콘솔은 push 라 며칠 늦고,
-   * 억지로 같은 날짜에 맞추면 며칠 지난 값이 "어제 수치"로 둔갑한다.
-   */
-  consoleRefDate: string | null;
 }
 
 /**
- * 콘솔 합계(순수). GA4 기준일에 억지로 맞추지 않고 **콘솔 자기 확정일**을 세운다.
- *
- * 콘솔은 cron 이 아니라 사람·에이전트 push 라 리스팅마다 최신일이 다르다(실측 1~21일).
- * 리스팅마다 자기 최신 행을 더하면 서로 다른 날짜가 한 합계에 섞이고, 오래된 값이
- * 매일 다시 계상돼 선이 평평하다가 push 가 온 날 튄다.
- *
- * 확정일은 "CONSOLE_STALE_DAYS 안에서 가장 최신인 스냅샷 날짜"다. 그 날짜 행을 가진
- * 리스팅만 센다. 나머지는 줄에는 남되 합계에서 빠지고 stale 로 드러난다.
- */
-export function foldConsoleTotals(
-  series: readonly ConsoleListingSeries[],
-  refDate: string,
-): {
-  totals: PortfolioTotals["console"];
-  raws: unknown[];
-  stale: string[];
-  /** 콘솔이 세운 자기 확정일. 셀 수 있는 스냅샷이 없으면 null. */
-  consoleRefDate: string | null;
-} {
-  const fresh = series.filter(
-    (one) =>
-      metricDaysBetween(refDate, dbDay(one.rowsDesc[0].date)) <=
-      CONSOLE_STALE_DAYS,
-  );
-  const totals: PortfolioTotals["console"] = {
-    iaaKrw: 0,
-    iapKrw: 0,
-    previousIaaKrw: null as number | null,
-    listings: 0,
-  };
-  if (fresh.length === 0) {
-    return {
-      totals,
-      raws: [],
-      stale: series.map(
-        (one) => `${one.label}(${dbDay(one.rowsDesc[0].date)})`,
-      ),
-      consoleRefDate: null,
-    };
-  }
-  const consoleRefDate = fresh
-    .map((one) => dbDay(one.rowsDesc[0].date))
-    .reduce((latest, day) => (day > latest ? day : latest));
-  const previousDay = shiftMetricDay(consoleRefDate, -1);
-
-  const raws: unknown[] = [];
-  const stale: string[] = [];
-  const iaaValues: (number | null)[] = [];
-  const iapValues: (number | null)[] = [];
-  let previousSum = 0;
-  let previousComplete = true;
-  for (const one of series) {
-    const latest = one.rowsDesc[0];
-    if (dbDay(latest.date) !== consoleRefDate) {
-      stale.push(`${one.label}(${dbDay(latest.date)})`);
-      continue;
-    }
-    iaaValues.push(latest.iaaEarningKrw);
-    iapValues.push(latest.iapTrxAmountKrw);
-    totals.listings += 1;
-    raws.push(latest.raw);
-    const yesterday = one.rowsDesc.find(
-      (row) => dbDay(row.date) === previousDay,
-    );
-    if (yesterday?.iaaEarningKrw != null) previousSum += yesterday.iaaEarningKrw;
-    else previousComplete = false;
-  }
-  totals.iaaKrw = sumConsoleValues(iaaValues);
-  totals.iapKrw = sumConsoleValues(iapValues);
-  totals.previousIaaKrw =
-    previousComplete && totals.listings > 0 ? previousSum : null;
-  return { totals, raws, stale, consoleRefDate };
-}
-
-/**
- * 저장된 GA4·콘솔 스냅샷을 읽어 판정까지 마친다. refDateOverride 를 주면 그 날짜를
+ * 저장된 GA4 스냅샷을 읽어 판정까지 마친다. refDateOverride 를 주면 그 날짜를
  * 기준일로 하는 소급 계산이 된다(과거 날짜 보고서 재계산·수동 재발행용).
  */
 export async function collectHighlightData(
@@ -688,7 +492,7 @@ export async function collectHighlightData(
   const refDate = refDateOverride ?? lastElapsedMetricDay(now);
   const previousDay = shiftMetricDay(refDate, -1);
   const upTo = toDbDay(refDate);
-  const { ga4: resolved } = await metricAsOf({ now, requested: refDate }, db);
+  const resolved = await metricAsOf({ now, requested: refDate }, db);
   // 원장이 그 날을 아직 하나도 모르면(백필 전·신규 배포 직후) 커버리지를 주장하지
   // 않는다. 0/9 로 적으면 실제로 센 앱이 있는데도 아무것도 못 센 것처럼 보인다.
   const ledgerKnowsDay =
@@ -708,8 +512,6 @@ export async function collectHighlightData(
       type: true,
       firebaseProject: true,
       ga4Dataset: true, configRevisions: activeGa4ConfigSelect,
-      aitWorkspaceId: true,
-      aitMiniAppId: true,
     },
   });
 
@@ -725,14 +527,9 @@ export async function collectHighlightData(
   let previousSum = 0;
   const totals: PortfolioTotals = {
     ga4Dau: { latest: 0, previous: 0, apps: 0 },
-    console: { iaaKrw: 0, iapKrw: 0, previousIaaKrw: 0, listings: 0 },
   };
   const ga4Series: Ga4AppSeries[] = [];
   const ga4Gaps: Ga4AppGap[] = [];
-  const consoleSeries: ConsoleListingSeries[] = [];
-  const consoleMissing: string[] = [];
-  /** 스냅샷이 너무 오래돼 합계에서 뺀 리스팅. 줄에는 남지만 합계에는 없다. */
-  const consoleStale: string[] = [];
 
   for (const app of apps.filter((app) => resolveGa4Target(app))) {
     const rows = (await db.appMetricDaily.findMany({
@@ -788,74 +585,8 @@ export async function collectHighlightData(
     });
   }
 
-  for (const app of apps.filter((app) => resolveAitTarget(app))) {
-    const listings = listingsForSlug(app.slug);
-    const targets = listings.length
-      ? listings.map((listing) => ({
-          miniAppId: listing.miniAppId,
-          // 리스팅이 하나면 라벨이 앱명과 중복이라 생략한다.
-          label:
-            listings.length > 1
-              ? `${app.displayName}(${listing.label})`
-              : app.displayName,
-          listingLabel: listings.length > 1 ? listing.label : null,
-        }))
-      : [
-          {
-            miniAppId: resolveAitTarget(app)!.miniAppId,
-            label: app.displayName,
-            listingLabel: null,
-          },
-        ];
-
-    for (const target of targets) {
-      const rows = (await db.appConsoleMetricDaily.findMany({
-        where: {
-          appId: app.id,
-          miniAppId: target.miniAppId,
-          date: { lte: upTo },
-        },
-        orderBy: { date: "desc" },
-        take: BASELINE_DAYS + 1,
-        select: {
-          date: true,
-          dau: true,
-          newUsers: true,
-          iaaEarningKrw: true,
-          iapTrxAmountKrw: true,
-          iapSettlementKrw: true,
-          payingUsers: true,
-          raw: true,
-        },
-      })) as ConsoleRow[];
-      if (rows.length === 0) {
-        consoleMissing.push(target.label);
-        continue;
-      }
-      movements.push(
-        ...movementsFromSeries(target.label, rows, CONSOLE_METRIC_PICKERS),
-      );
-      consoleSeries.push({
-        app: {
-          id: app.id,
-          slug: app.slug,
-          displayName: app.displayName,
-          type: app.type,
-        },
-        miniAppId: target.miniAppId,
-        label: target.label,
-        listingLabel: target.listingLabel,
-        rowsDesc: rows,
-      });
-    }
-  }
-
   totals.ga4Dau.previous =
     previousComplete && totals.ga4Dau.apps > 0 ? previousSum : null;
-  const consoleTotals = foldConsoleTotals(consoleSeries, refDate);
-  totals.console = consoleTotals.totals;
-  totals.referrers = foldReferrers(consoleTotals.raws);
-  consoleStale.push(...consoleTotals.stale);
 
   return {
     scopeApps: apps.map(({ id, slug, displayName, type }) => ({ id, slug, displayName, type })),
@@ -865,10 +596,6 @@ export async function collectHighlightData(
     movements,
     ga4Series,
     ga4Gaps,
-    consoleSeries,
-    consoleMissing,
-    consoleStale,
-    consoleRefDate: consoleTotals.consoleRefDate,
   };
 }
 

@@ -4,7 +4,7 @@ import { parseMetricDay } from "@/lib/analytics/metric-day";
 import { verifyStaticToken } from "@/lib/security";
 
 // 서리 일일 지표 하이라이트 + Org 종합 보고서 발행 트리거(CronJob 이 호출).
-// 저장된 GA4·콘솔 스냅샷으로 판정하고, 같은 계산 결과를 (1) OrgReportDaily 스냅샷으로
+// 저장된 GA4 스냅샷으로 판정하고, 같은 계산 결과를 (1) OrgReportDaily 스냅샷으로
 // 저장한 뒤 (2) 하이라이트 리포트를 알림 outbox 에 넣는다(전달은 notification worker).
 // dedupeKey(기준일) unique 라 CronJob 중복 발화는 무해하다.
 export const runtime = "nodejs";

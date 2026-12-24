@@ -42,34 +42,9 @@ test("활동 0 도 봉인 대상이다(GA4)", () => {
   );
 });
 
-test("콘솔은 경과일만 보고, 예약 수집이 확인한 활동 0도 봉인한다", () => {
-  assert.equal(
-    sealRule({ source: "ait_console", state: "observed", ageDays: 3, observations: 1 }),
-    true,
-  );
-  assert.equal(
-    sealRule({ source: "ait_console", state: "observed", ageDays: 2, observations: 9 }),
-    false,
-  );
-  assert.equal(
-    sealRule({ source: "ait_console", state: "empty", ageDays: 3, observations: 1 }),
-    true,
-  );
-  assert.equal(
-    sealRule({ source: "ait_console", state: "empty", ageDays: 2, observations: 9 }),
-    false,
-  );
-});
-
 test("미착지·실패는 아무리 오래돼도 봉인되지 않는다", () => {
-  for (const source of ["ga4", "ait_console"] as const) {
-    for (const state of ["not_landed", "failed", "not_applicable"] as const) {
-      assert.equal(
-        sealRule({ source, state, ageDays: 365, observations: 99 }),
-        false,
-        `${source}/${state}`,
-      );
-    }
+  for (const state of ["not_landed", "failed", "not_applicable"] as const) {
+    assert.equal(sealRule({ source: "ga4", state, ageDays: 365, observations: 99 }), false, state);
   }
 });
 

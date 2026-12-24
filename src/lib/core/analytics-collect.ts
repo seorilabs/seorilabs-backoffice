@@ -253,7 +253,7 @@ export async function collectMetrics(
     }
   }
 
-  await completeCollection(run.id, { status: result.errors.length === result.targetApps ? "failed" : result.errors.length || result.notLanded ? "partial" : "observed", coverage: { from: days[0], to: end, targetApps: targets.length, upserts: result.upserts, notLanded: result.notLanded, errors: result.errors.length, metricInsight: metricCollectionSnapshot("ga4", end, collectionFailedEntirely(result) ? "failed" : result.errors.length || result.notLanded ? "partial" : "observed", insightPoints) as unknown as Prisma.InputJsonObject } });
+  await completeCollection(run.id, { status: result.errors.length === result.targetApps ? "failed" : result.errors.length || result.notLanded ? "partial" : "observed", coverage: { from: days[0], to: end, targetApps: targets.length, upserts: result.upserts, notLanded: result.notLanded, errors: result.errors.length, metricInsight: metricCollectionSnapshot(end, collectionFailedEntirely(result) ? "failed" : result.errors.length || result.notLanded ? "partial" : "observed", insightPoints) as unknown as Prisma.InputJsonObject } });
   // 이벤트가 없는 날은 테이블도 없으므로 미착지 칸 수만으로는 알리지 않는다.
   const issue = result.errors.length > 0 || result.missingExports.length > 0;
   await recordCollectionIssue({ job: opts.job ?? "backoffice-analytics-collect", runId: opts.runId ?? run.id, at: new Date(), failed: issue,

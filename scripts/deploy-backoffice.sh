@@ -184,8 +184,7 @@ restore_scheduler_manifests() {
 }
 
 # 아래에서 적용·생성하는 매니페스트 전부. 새 매니페스트를 적용하면 여기에도 넣는다
-# (deploy-backoffice.test.sh가 누락을 잡는다). 부분 패치인
-# console-metrics-batch-identity-patch.yaml은 객체로 변환할 수 없고 시크릿 참조가 없어 뺀다.
+# (deploy-backoffice.test.sh가 누락을 잡는다).
 secret_ref_manifests=(
   migration-job.yaml
   discord-workers.yaml
@@ -385,7 +384,7 @@ echo "desired_state_backfill_run_id=${backfill_run_id} contract=${backfill_contr
 # 없어진 엔드포인트를 계속 때리거나 옛 스케줄로 중복 발행한다. 이름을 바꾼 job 도
 # 옛 이름이 그대로 살아 있으므로 여기서 명시적으로 지운다.
 echo "== retired CronJob cleanup =="
-for retired in backoffice-metric-highlights-redaily backoffice-platform-fleet; do
+for retired in backoffice-metric-highlights-redaily backoffice-platform-fleet backoffice-ait-console-metrics; do
   k -n "$namespace" delete cronjob "$retired" --ignore-not-found
 done
 
@@ -398,17 +397,12 @@ for manifest in \
 done
 
 echo "== image CronJob rollout =="
-# OAuth와 활성 스케줄은 실제 운영 설정을 보존하고 이미지만 갱신한다.
-k -n "$namespace" patch cronjob backoffice-ait-console-metrics --type=strategic --patch-file "$root/k8s/console-metrics-batch-identity-patch.yaml"
-k -n "$namespace" set image cronjob/backoffice-ait-console-metrics "collector=$image"
 apply_image_manifest operations-batch-observer-cronjob.yaml
-for collector in backoffice-ait-console-metrics backoffice-batch-observer; do
-  collector_image="$(k -n "$namespace" get cronjob "$collector" -o 'jsonpath={.spec.jobTemplate.spec.template.spec.containers[0].image}')"
-  if [ "$collector_image" != "$image" ]; then
-    echo "오류: $collector 이미지 digest가 일치하지 않는다" >&2
-    exit 1
-  fi
-done
+batch_observer_image="$(k -n "$namespace" get cronjob backoffice-batch-observer -o 'jsonpath={.spec.jobTemplate.spec.template.spec.containers[0].image}')"
+if [ "$batch_observer_image" != "$image" ]; then
+  echo "오류: batch-observer CronJob 이미지 digest가 일치하지 않는다" >&2
+  exit 1
+fi
 apply_image_manifest store-submissions-cronjob.yaml
 store_submission_image="$(k -n "$namespace" get cronjob backoffice-store-submissions -o 'jsonpath={.spec.jobTemplate.spec.template.spec.containers[0].image}')"
 if [ "$store_submission_image" != "$image" ]; then

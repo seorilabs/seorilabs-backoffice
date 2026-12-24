@@ -1,5 +1,6 @@
 import React from "react";
 import { dbDay } from "@/lib/analytics/metric-day";
+import { AIT_METRICS_ENDED_LABEL } from "@/lib/analytics/ait-apps";
 
 export interface ConsoleRevenueAgg {
   observedDays: number;
@@ -66,10 +67,10 @@ export function ConsoleMonthlyRevenue({ report }: { report: ConsoleMonthlyRevenu
       <div className="mb-2 flex flex-wrap items-end justify-between gap-2">
         <div>
           <div className="text-sm font-semibold text-neutral-700">
-            AppsInToss 콘솔 · 월 누적 예상 광고수익
+            앱인토스 콘솔 · 월 누적 예상 광고수익 · {AIT_METRICS_ENDED_LABEL}
           </div>
           <div className="mt-0.5 text-xs text-neutral-400">
-            기준일 {dbDay(report.reportDate)} · AppsInToss estimatedEarning · 정산 확정액 아님
+            마지막 기준일 {dbDay(report.reportDate)} · AppsInToss estimatedEarning · 정산 확정액 아님
           </div>
         </div>
         <div className="text-xs text-neutral-400">
@@ -94,9 +95,9 @@ export function ConsoleMonthlyRevenue({ report }: { report: ConsoleMonthlyRevenu
           note={changeAvailable ? "양쪽 동기간 완전 관측" : "누락 또는 기준 0원으로 비교 보류"}
         />
         <RevenueSummaryCard
-          label="이번 달 수집 범위"
+          label="마지막 달 수집 범위"
           value={`${report.currentTotal.observedDays}/${currentExpected} 리스팅-일`}
-          note={`지난달 전체 ${report.previousFullTotal.observedDays}/${previousFullExpected} 리스팅-일`}
+          note={`전월 전체 ${report.previousFullTotal.observedDays}/${previousFullExpected} 리스팅-일`}
         />
       </div>
 
@@ -105,9 +106,9 @@ export function ConsoleMonthlyRevenue({ report }: { report: ConsoleMonthlyRevenu
           <thead>
             <tr className="border-b border-neutral-200 bg-neutral-50 text-left text-xs text-neutral-500">
               <th className="px-3 py-2">앱 / 리스팅</th>
-              <th className="px-3 py-2 text-right">이번 달 수집</th>
+              <th className="px-3 py-2 text-right">마지막 달 수집</th>
               <th className="px-3 py-2 text-right">광고노출</th>
-              <th className="px-3 py-2 text-right">이번 달 예상수익</th>
+              <th className="px-3 py-2 text-right">마지막 달 예상수익</th>
               <th className="px-3 py-2 text-right">전월 동기간</th>
               <th className="px-3 py-2 text-right">동기간 대비</th>
               <th className="px-3 py-2 text-right">전월 전체 관측 합계</th>

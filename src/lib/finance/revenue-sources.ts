@@ -44,15 +44,6 @@ export function bookCells(snapshot: BookSalesSnapshot | null): RevenueCell[] {
     return [];
   });
 }
-export function consoleCells(row: { appId: string; name: string; day: string; iaaEarningKrw: number | null; iapTrxAmountKrw: number | null; iapSettlementKrw: number | null }): RevenueCell[] {
-  // 추정 수익이 1원 미만으로 다시 계산된 것을 새 수익으로 알리지 않는다.
-  const won = (value: number) => String(Math.round(value));
-  const base = { store: "앱인토스", id: row.appId, product: row.name, day: row.day, unit: null, units: null, currency: "KRW" };
-  return [
-    ...(row.iaaEarningKrw ? [{ ...base, category: "ad" as const, amount: won(row.iaaEarningKrw), net: null }] : []),
-    ...(row.iapTrxAmountKrw ? [{ ...base, category: "iap" as const, amount: won(row.iapTrxAmountKrw), net: row.iapSettlementKrw === null ? null : won(row.iapSettlementKrw) }] : []),
-  ];
-}
 
 /** 광고 단위별 추정치를 앱의 하루로 합친 뒤 센트로 맞춘다. 센트 미만의 재계산은 새 수익이 아니다. */
 export function admobCells(day: string, app: { id: string; name: string }, rows: readonly UnifiedMetricRow[]): RevenueCell[] {
@@ -106,11 +97,6 @@ export async function readRevenue(day: string, now: Date, db: Prisma.Transaction
   for (const book of books) cells.push(...bookCells(book.snapshot));
   const currentBook = books[1], bookEnd = currentBook.snapshot?.periodEnd ?? null;
 
-  const consoleRows = await db.appConsoleMetricDaily.findMany({ where: { date: { gte: toDbDay(from), lte: toDbDay(through) }, OR: [{ iaaEarningKrw: { gt: 0 } }, { iapTrxAmountKrw: { gt: 0 } }] }, select: { appId: true, date: true, iaaEarningKrw: true, iapTrxAmountKrw: true, iapSettlementKrw: true } });
-  for (const row of consoleRows) cells.push(...consoleCells({ ...row, day: dbDay(row.date), name: nameOf(row.appId) }));
-  const ledger = await db.metricCollectionLedger.groupBy({ by: ["state"], where: { source: "ait_console", day: toDbDay(through), state: { not: "not_applicable" } }, _count: { _all: true } });
-  const ledgerCount = (states?: string[]) => ledger.filter((row) => !states || states.includes(row.state)).reduce((total, row) => total + row._count._all, 0);
-
   return {
     cells: mergeRevenue(cells).filter((cell) => months.includes(cell.day.slice(0, 7)) && cell.day <= through),
     basis: {
@@ -118,7 +104,6 @@ export async function readRevenue(day: string, now: Date, db: Prisma.Transaction
         failed: apple.filter((run) => ["failed", "needs_input"].includes(run.status)).length, waiting: apple.filter((run) => run.status === "not_landed").length, unclassified },
       play: { failed: playFailed, updatedDay: playUpdated },
       kdp: { failed: !["observed", "empty"].includes(currentBook.state), through: bookEnd && bookEnd > through ? through : bookEnd },
-      console: { day: through, landed: ledgerCount(["observed", "empty"]), expected: ledgerCount() },
     },
   };
 }

@@ -4,6 +4,8 @@ import React from "react";
 import { METRIC_SPECS, type MetricSpec } from "@/lib/core/metric-highlights";
 import type { MovementSnapshot, OrgReportDocument } from "@/lib/core/org-report-schema";
 import type { OrgReportView } from "@/lib/core/org-report";
+import { hasConsole } from "@/lib/report/ended-console";
+import { AIT_METRICS_ENDED_LABEL } from "@/lib/analytics/ait-apps";
 
 // Org 종합 보고서의 프레젠테이션(순수 서버 컴포넌트). 데이터 로딩·날짜 검증은 페이지가
 // 하고, 여기는 문서(OrgReportDocument)를 그대로 그린다. 발행 스냅샷과 재계산 문서가
@@ -118,7 +120,7 @@ export function SummaryCards({ doc }: { doc: OrgReportDocument }) {
   const retention = doc.retention;
   const gcp = doc.costs?.figures.gcp;
   return (
-    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+    <div className={`grid grid-cols-2 gap-3 ${hasConsole(doc) ? "sm:grid-cols-3 lg:grid-cols-6" : "lg:grid-cols-4"}`}>
       <SummaryCard
         label="앱별 활성 합계"
         value={ga4.apps > 0 ? `${count(ga4.dau)}명` : "미수집"}
@@ -128,21 +130,21 @@ export function SummaryCards({ doc }: { doc: OrgReportDocument }) {
       <SummaryCard label="앱별 신규 합계" value={ga4.apps > 0 ? `${count(ga4.newUsers)}명` : "미수집"} sub="first_open·first_visit 합계" />
       <SummaryCard label="신규 코호트 D1 유지율" value={retention?.d1Pct == null ? "집계 대기" : `${retention.d1Pct.toFixed(1)}%`} sub={retention ? `${retention.cohortDate} 코호트 ${count(retention.users)}명 · ${retention.observedApps}/${retention.expectedApps}개 앱` : "코호트 분모 미수집"} />
       <SummaryCard label="월 누적 운영 비용" value={gcp ? `${gcp.currency} ${gcp.total.toLocaleString("ko-KR")}` : "미집계"} sub={doc.costs ? `${doc.costs.month} · AI USD ${doc.costs.figures.llm?.totalUsd.toFixed(2) ?? "미집계"}` : "수익과 기간·통화 다름"} />
-      <SummaryCard
-        label="콘솔 광고 추정 수익"
+      {hasConsole(doc) && <><SummaryCard
+        label="앱인토스 광고 추정 수익"
         value={consoleSummary.listings ? won(consoleSummary.iaaKrw) : "미수집"}
-        sub={`대상 ${consoleSummary.listings}개 리스팅`}
+        sub={`대상 ${consoleSummary.listings}개 리스팅 · ${AIT_METRICS_ENDED_LABEL}`}
         delta={consoleSummary.listings > 0 && consoleSummary.iaaKrw != null ? <DeltaTag current={consoleSummary.iaaKrw} previous={consoleSummary.iaaPrevKrw} /> : undefined}
       />
       <SummaryCard
-        label="결제 거래액"
+        label="앱인토스 결제 거래액"
         value={consoleSummary.listings ? won(consoleSummary.iapTrxKrw) : "미수집"}
         sub={
           (consoleSummary.payingUsers ?? 0) > 0
             ? `결제자 ${count(consoleSummary.payingUsers)}명 · 정산 ${won(consoleSummary.iapSettlementKrw)}`
             : undefined
         }
-      />
+      /></>}
     </div>
   );
 }
@@ -272,9 +274,11 @@ export function AppBreakdownTable({ doc }: { doc: OrgReportDocument }) {
             <th className="px-3 py-2 text-right">신규</th>
             <th className="px-3 py-2 text-right">D1</th>
             <th className="px-3 py-2 text-right">광고 완료</th>
-            <th className="px-3 py-2 text-right">토스 DAU</th>
-            <th className="px-3 py-2 text-right">광고 수익</th>
-            <th className="px-3 py-2 text-right">결제</th>
+            {hasConsole(doc) && <>
+              <th className="px-3 py-2 text-right" title={AIT_METRICS_ENDED_LABEL}>토스 DAU</th>
+              <th className="px-3 py-2 text-right" title={AIT_METRICS_ENDED_LABEL}>토스 광고 수익</th>
+              <th className="px-3 py-2 text-right" title={AIT_METRICS_ENDED_LABEL}>토스 결제</th>
+            </>}
           </tr>
         </thead>
         <tbody>
@@ -320,7 +324,7 @@ export function AppBreakdownTable({ doc }: { doc: OrgReportDocument }) {
                 <td className="px-3 py-1.5 text-right tabular-nums text-neutral-600">
                   {app.ga4 ? count(app.ga4.adCompletions) : "—"}
                 </td>
-                <td className="px-3 py-1.5 text-right tabular-nums text-neutral-600">
+                {hasConsole(doc) && <><td className="px-3 py-1.5 text-right tabular-nums text-neutral-600">
                   {app.listings.length === 0 ? (
                     "—"
                   ) : (
@@ -337,7 +341,7 @@ export function AppBreakdownTable({ doc }: { doc: OrgReportDocument }) {
                 </td>
                 <td className="px-3 py-1.5 text-right tabular-nums text-neutral-600">
                   {app.listings.length ? won(listingSum((listing) => listing.iapTrxKrw)) : "—"}
-                </td>
+                </td></>}
               </tr>
             );
           })}
@@ -388,7 +392,7 @@ export function SplitBar({ items, empty }: { items: SplitItem[]; empty?: string 
   );
 }
 
-/** 콘솔 유입경로 비중(리스팅 유입 수 합산 기준). */
+/** 과거 발행본의 앱인토스 유입경로 비중(리스팅 유입 수 합산 기준). */
 export function ReferrerList({ referrers }: { referrers: OrgReportDocument["referrers"] }) {
   if (referrers.length === 0) {
     return <div className="text-sm text-neutral-400">유입경로 데이터 없음</div>;
@@ -424,8 +428,10 @@ export function RevenueCostSection({ doc }: { doc: OrgReportDocument }) {
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-6">
-        <SummaryCard label="광고 수익 (기준일)" value={doc.summary.console.listings ? won(revenue.iaaKrw) : "미수집"} />
-        <SummaryCard label="결제 거래액 (기준일)" value={doc.summary.console.listings ? won(revenue.iapTrxKrw) : "미수집"} />
+        {hasConsole(doc) && <>
+          <SummaryCard label="앱인토스 광고 수익 (기준일)" value={revenue.listings ? won(revenue.iaaKrw) : "미수집"} sub={AIT_METRICS_ENDED_LABEL} />
+          <SummaryCard label="앱인토스 결제 거래액 (기준일)" value={revenue.listings ? won(revenue.iapTrxKrw) : "미수집"} sub={AIT_METRICS_ENDED_LABEL} />
+        </>}
         {costs?.figures.github && (
           <SummaryCard
             label="GitHub Actions (월누적)"
@@ -454,7 +460,7 @@ export function RevenueCostSection({ doc }: { doc: OrgReportDocument }) {
       {costs ? (
         <>
           <p className="text-xs text-neutral-400">
-            수익은 기준일 하루치, 비용은 {costs.month} 누적입니다. 비용 자료 수집 시각: {costs.collectedAt ? new Date(costs.collectedAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" }) : "과거 문서에 기록 없음"}.
+            {hasConsole(doc) ? "수익은 기준일 하루치, " : ""}비용은 {costs.month} 누적입니다. 비용 자료 수집 시각: {costs.collectedAt ? new Date(costs.collectedAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" }) : "과거 문서에 기록 없음"}.
           </p>
           {costs.warnings.length > 0 && (
             <div className="space-y-2">

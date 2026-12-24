@@ -10,6 +10,8 @@ import { visibleAppWhere } from "@/lib/domain/app-visibility";
 import { getOrgReport, buildOrgReportForDate, orgTrendSeries, type OrgTrendPoint } from "@/lib/core/org-report";
 import { resolveReportRange } from "@/lib/report/params";
 import { parseMetricDay } from "@/lib/analytics/metric-day";
+import { hasConsole } from "@/lib/report/ended-console";
+import { AIT_METRICS_ENDED_LABEL } from "@/lib/analytics/ait-apps";
 import { ReportDatePicker } from "@/components/report/ReportDatePicker";
 import { ReportLineChart } from "@/components/report/ReportLineChart";
 import {
@@ -70,16 +72,16 @@ function TrendCharts({ trend }: { trend: OrgTrendPoint[] }) {
           ]}
         />
       )}
-      <ReportLineChart
-        title={`콘솔 수익 추이 (${TREND_DAYS}일)`}
-        note="AppsInToss 콘솔 · 광고 추정수익 + 결제 거래액(원)"
+      {trend.some((point) => point.consoleIaaKrw != null || point.consoleIapTrxKrw != null) && <ReportLineChart
+        title={`앱인토스 수익 추이 (${TREND_DAYS}일)`}
+        note={`광고 추정수익 + 결제 거래액(원) · ${AIT_METRICS_ENDED_LABEL}`}
         dates={dates}
         format="krw"
         series={[
           { label: "광고", varName: "--series-1", values: trend.map((point) => point.consoleIaaKrw) },
           { label: "결제", varName: "--series-2", values: trend.map((point) => point.consoleIapTrxKrw) },
         ]}
-      />
+      />}
     </div>
   );
 }
@@ -132,7 +134,7 @@ export default async function OrgReportPage({
       <div className="px-4 py-6 sm:p-8">
         {header}
         <div className="mt-6 rounded-lg border border-neutral-200 bg-white p-6 text-center text-sm text-neutral-500">
-          아직 수집된 지표가 없습니다. GA4 수집(10:00 KST)과 콘솔 push 이후 채워집니다.
+          아직 수집된 지표가 없습니다. GA4 수집(10:00 KST) 이후 채워집니다.
         </div>
         <div className="mt-5"><OperationsOverview /></div>
       </div>
@@ -164,17 +166,17 @@ export default async function OrgReportPage({
 
         {view == null ? (
           <div className="rounded-lg border border-neutral-200 bg-white p-6 text-center text-sm text-neutral-500">
-            {sp.version ? `${selected}의 요청한 발행 버전이 없습니다. 최신 자료나 다른 발행 버전을 선택하세요.` : `${selected}에는 수집된 GA4·콘솔 데이터가 없습니다. 다른 날짜를 선택하세요.`}
+            {sp.version ? `${selected}의 요청한 발행 버전이 없습니다. 최신 자료나 다른 발행 버전을 선택하세요.` : `${selected}에는 수집된 GA4 데이터가 없습니다. 다른 날짜를 선택하세요.`}
           </div>
         ) : (
           <>
-            {/* 기준일·출처 — 콘솔은 온디맨드 push 라 GA4 와 기준일이 다를 수 있다. */}
+            {/* 기준일·출처 — 과거 발행본의 앱인토스 자료는 GA4 와 기준일이 다를 수 있다. */}
             <div className="flex flex-wrap items-center gap-2 text-sm text-neutral-600">
               <span className="text-lg font-semibold text-neutral-900">{view.doc.refDate}</span>
               <SourceBadge view={view} />
               <span className="text-xs text-neutral-400">
-                GA4 기준 {view.doc.refDate} · 콘솔 기준{" "}
-                {view.doc.consoleMeta.refDate ?? "수집 없음"}
+                GA4 기준 {view.doc.refDate}
+                {hasConsole(view.doc) && ` · 앱인토스 기준 ${view.doc.consoleMeta.refDate ?? "수집 없음"} · ${AIT_METRICS_ENDED_LABEL}`}
                 {view.doc.consoleMeta.lagDays != null && view.doc.consoleMeta.lagDays > 0 && (
                   <span className="text-amber-600"> ({view.doc.consoleMeta.lagDays}일 지연)</span>
                 )}
@@ -182,7 +184,7 @@ export default async function OrgReportPage({
             </div>
             {view.doc.consoleMeta.missing.length > 0 && (
               <p className="text-xs text-neutral-400">
-                콘솔 수집 없음: {view.doc.consoleMeta.missing.join(", ")}
+                앱인토스 수집 없음: {view.doc.consoleMeta.missing.join(", ")}
               </p>
             )}
 
@@ -221,16 +223,16 @@ export default async function OrgReportPage({
                   ]}
                   empty="분해할 데이터 없음"
                 />
-                <p className="mt-2 text-xs text-neutral-400">
-                  광고 수익 — {view.doc.summary.console.listings ? `게임 ${won(view.doc.segments.game.iaaKrw)} · 앱 ${won(view.doc.segments.app.iaaKrw)}` : "미수집"}
-                </p>
+                {hasConsole(view.doc) && <p className="mt-2 text-xs text-neutral-400">
+                  앱인토스 광고 수익 — {view.doc.summary.console.listings ? `게임 ${won(view.doc.segments.game.iaaKrw)} · 앱 ${won(view.doc.segments.app.iaaKrw)}` : "미수집"}
+                </p>}
               </Panel>
-              <Panel title="콘솔 유입경로">
+              {hasConsole(view.doc) && <Panel title={`앱인토스 유입경로 · ${AIT_METRICS_ENDED_LABEL}`}>
                 <ReferrerList referrers={view.doc.referrers} />
-              </Panel>
+              </Panel>}
             </div>
 
-            <Panel title="수익과 비용 - 기간·통화별 확인">
+            <Panel title={hasConsole(view.doc) ? "수익과 비용 - 기간·통화별 확인" : "비용 - 이번 달 누적"}>
               <RevenueCostSection doc={view.doc} />
             </Panel>
           </>

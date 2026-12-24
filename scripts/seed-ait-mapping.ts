@@ -1,4 +1,4 @@
-// App ↔ AppsInToss 콘솔 miniAppId 매핑을 DB 에 채운다(선택적: ingest 는 slug 로도 해석 가능).
+// App ↔ AppsInToss 콘솔 miniAppId 매핑을 DB 에 채운다.
 // 정본 표(ait-apps.ts)를 읽어 App.slug 기준으로 aitMiniAppId/aitWorkspaceId 를 upsert 한다.
 // 로컬 원샷 실행: DATABASE_URL=... npx tsx scripts/seed-ait-mapping.ts
 // (프로덕션 DB 는 클러스터 내부이므로 kubectl port-forward svc/backoffice 등으로 터널 후 실행)
@@ -19,8 +19,7 @@ async function main() {
   console.log(JSON.stringify({ updated, missing }, null, 2));
   if (missing.length) {
     console.warn(
-      `[seed-ait-mapping] App 레코드 없는 slug ${missing.length}개 — 콘솔엔 있으나 backoffice App 미등록. ` +
-        `ingest 는 이 앱들을 skip 한다(App 등록 후 재실행).`,
+      `[seed-ait-mapping] App 레코드 없는 slug ${missing.length}개 — 콘솔엔 있으나 backoffice App 미등록. App 등록 후 재실행한다.`,
     );
   }
   await prisma.$disconnect();

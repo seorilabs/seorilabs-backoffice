@@ -203,15 +203,6 @@ if [[ "$args" == *" get cronjob "* && "$args" == *"jsonpath="* ]]; then
   printf '%s' "$BACKOFFICE_IMAGE"
   exit 0
 fi
-if [[ "$args" == *" patch cronjob backoffice-ait-console-metrics --type=strategic --patch-file "* ]]; then
-  [ -f "${!#}" ]
-  printf 'PATCH_AIT_IDENTITY\n' >> "$FAKE_KUBECTL_LOG"
-  exit 0
-fi
-if [[ "$args" == *" set image cronjob/backoffice-ait-console-metrics "* ]]; then
-  printf 'SET_AIT_IMAGE\n' >> "$FAKE_KUBECTL_LOG"
-  exit 0
-fi
 
 if [[ "$args" == *" logs job/"* ]]; then
   printf 'fake migration failure\n' >&2
@@ -342,7 +333,7 @@ manifest_drift() {
   ' "$script" | grep -oE '[A-Za-z0-9_.-]+\.yaml' | sort -u)"
   for manifest in $used; do
     case "$manifest" in
-      provider-audit-trigger-verifier.yaml | vault-rag.yaml | console-metrics-batch-identity-patch.yaml) continue ;;
+      provider-audit-trigger-verifier.yaml | vault-rag.yaml) continue ;;
     esac
     printf '%s\n' "$listed" | grep -Fxq "$manifest" || drift="$drift $manifest"
   done
@@ -364,10 +355,6 @@ sed 's|^apply_image_manifest realtime-spike-cronjob.yaml$|&\napply_image_manifes
   "$here/deploy-backoffice.sh" > "$mutated"
 if [ "$(manifest_drift "$mutated")" != new-worker.yaml ]; then
   echo "FAIL 목록에 없는 새 매니페스트 적용을 감지하지 못했다" >&2
-  exit 1
-fi
-if grep -qE 'secretKeyRef|secretRef|secretName' "$here/../k8s/console-metrics-batch-identity-patch.yaml"; then
-  echo "FAIL 점검에서 제외한 부분 패치에 시크릿 참조가 생겼다" >&2
   exit 1
 fi
 echo "  ok   적용 매니페스트와 점검 목록 일치, 새 매니페스트 누락 감지"

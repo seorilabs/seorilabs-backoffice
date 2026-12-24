@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "level": "L1",
+  "baseline": "99d96e623a54b83ab10ff37314dbd12b6cb8380f",
+  "changedFeatures": [
+    "metric-report-highlights-finance-liveops",
+    "organization-reporting",
+    "app-and-market-metrics",
+    "collection-health",
+    "metric-collection-ledger-and-backfill",
+    "insight-signals-budget-and-worker",
+    "app-operation-tools-and-history",
+    "operations-batch-reporting",
+    "backoffice-production-deploy"
+  ],
+  "environments": ["dev"],
+  "redesign": false,
+  "foundationRerun": false,
+  "floorOverrides": [],
+  "release": { "markets": ["service"], "until": "public" }
+}

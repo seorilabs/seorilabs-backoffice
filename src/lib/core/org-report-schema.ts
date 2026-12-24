@@ -233,14 +233,14 @@ export const orgReportDocumentSchema = z
       })
       .strict()
       .nullable(),
-    /** 콘솔 수집 상태. 콘솔은 온디맨드 push 라 기준일보다 늦을 수 있다. */
+    /** 앱인토스 콘솔 수집 상태. 2026-12-24에 수집을 끝내 새 문서는 빈 값이고, 과거 발행본을 읽으려고 남긴다. */
     consoleMeta: z
       .object({
         refDate: isoDay.nullable(),
         lagDays: z.number().nullable(),
         listings: z.number(),
         onRefDate: z.number(),
-        /** push 수집이 아예 없는 리스팅 라벨. */
+        /** 수집 기록이 아예 없던 리스팅 라벨. */
         missing: z.array(z.string()),
       })
       .strict(),
