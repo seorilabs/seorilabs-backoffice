@@ -67,7 +67,7 @@ export async function dispatchAppOperationAction(
 ): Promise<DispatchAppOperationResult> {
   try {
     const actor = await requireAppWriteAccess(input.appId);
-    const app = await operationApp(input.appId);
+    const app = await operationApp(actor.appId);
     const prepared = prepareAppOperation({
       manifestValue: app.opsManifest,
       toolId: input.toolId,

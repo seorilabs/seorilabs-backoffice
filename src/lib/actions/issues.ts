@@ -3,7 +3,11 @@
 import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
-import { requireAdminAccess, requireAppWriteAccess } from "@/lib/platform/access";
+import {
+  PlatformAccessError,
+  requireAdminAccess,
+  requireAppWriteAccess,
+} from "@/lib/platform/access";
 import { createIssue } from "@/lib/github/write";
 import { upsertIssue } from "@/lib/sync/mirror";
 import { toggleApprovalCore } from "@/lib/core/approvals";
@@ -51,23 +55,30 @@ function renderBody(input: PlanningIntake, clientReqId: string): string {
 // 기획 입력 폼 → GitHub 이슈 생성 → 즉시 미러(webhook 으로 재수렴).
 export async function createPlanningIssue(
   input: PlanningIntake,
-): Promise<{ number: number; htmlUrl: string }> {
+): Promise<{ ok: true; number: number; htmlUrl: string } | { ok: false; error: string }> {
   const app = await prisma.app.findFirst({
     where: { repoFullName: input.repoFullName, ...visibleAppWhere },
-    select: { id: true },
+    select: { id: true, repoFullName: true },
   });
   if (!app) throw new Error(HIDDEN_APP_ERROR);
-  const { login } = await requireAppWriteAccess(app.id);
+  let login: string;
+  try {
+    ({ login } = await requireAppWriteAccess(app.id));
+  } catch (error) {
+    // GitHub에 보내기 전에 거절됐다는 것을 등록 결과를 모르는 상황과 구분해 알린다.
+    if (error instanceof PlatformAccessError) return { ok: false, error: error.message };
+    throw error;
+  }
   const body = renderBody(input, randomUUID());
 
   const created = await createIssue({
-    repoFullName: input.repoFullName,
+    repoFullName: app.repoFullName,
     title: input.title,
     body,
     labels: input.labels,
   });
 
-  await upsertIssue(input.repoFullName, {
+  await upsertIssue(app.repoFullName, {
     number: created.number,
     node_id: created.node_id,
     title: created.title,
@@ -88,13 +99,13 @@ export async function createPlanningIssue(
       action: "issue.create",
       entityType: "IssueMirror",
       entityId: created.node_id,
-      payload: { repo: input.repoFullName, number: created.number },
+      payload: { repo: app.repoFullName, number: created.number },
     },
   });
 
   revalidatePath("/issues");
   revalidatePath("/plan");
-  return { number: created.number, htmlUrl: created.html_url };
+  return { ok: true, number: created.number, htmlUrl: created.html_url };
 }
 
 // 승인 게이트 토글 (approval:planning | approval:release).

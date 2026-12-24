@@ -3,7 +3,12 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 
-import { PlatformAccessError, assertAdminAccess } from "@/lib/platform/access";
+import {
+  PlatformAccessError,
+  assertAdminAccess,
+  requireAppWriteAccess,
+  requirePlatformWriteAccess,
+} from "@/lib/platform/access";
 
 const DIR = join(process.cwd(), "src/lib/actions");
 
@@ -31,6 +36,33 @@ test("조직 전체 동작은 허용된 ADMIN만 수행한다", () => {
     { role: "VIEWER" as const, allowlisted: true },
   ]) {
     assert.throws(() => assertAdminAccess(subject), PlatformAccessError);
+  }
+});
+
+test("앱 식별자가 문자열이 아니면 세션과 DB를 보기 전에 거절한다", async () => {
+  // 서버 동작의 인자는 실행 시점에 타입이 보장되지 않는다. 조회 조건 객체가 들어오면
+  // 권한을 확인한 앱과 실제로 바꾸는 앱이 달라질 수 있다.
+  for (const value of [{ in: ["내-앱", "다른-앱"] }, ["내-앱"], null, undefined, 1, ""]) {
+    await assert.rejects(requireAppWriteAccess(value as never), PlatformAccessError);
+    await assert.rejects(requirePlatformWriteAccess(value as never), PlatformAccessError);
+  }
+});
+
+test("앱별 동작은 입력값이 아니라 권한을 확인한 앱을 바꾼다", () => {
+  assert.match(bodyOf("lifecycle.ts", "transitionApp"), /recordTransition\(\{\s*appId: actor\.appId,/);
+  assert.match(bodyOf("lifecycle.ts", "setAppStatus"), /idOrSlug: actor\.appId,/);
+  assert.match(bodyOf("app-ops.ts", "dispatchAppOperationAction"), /operationApp\(actor\.appId\)/);
+  assert.match(bodyOf("issues.ts", "createPlanningIssue"), /createIssue\(\{\s*repoFullName: app\.repoFullName,/);
+});
+
+test("조직 전체 동작은 실행 전에 실행자를 감사 기록에 남긴다", () => {
+  for (const [name, action, run] of [
+    ["reconcileNow", "sync.reconcile.requested", "reconcileAll("],
+    ["seedRegistryAction", "sync.registry-seed.requested", "seedRegistry("],
+  ] as const) {
+    const body = bodyOf("sync.ts", name);
+    const recorded = body.indexOf(`recordRequest(actor.login, "${action}")`);
+    assert.ok(recorded !== -1 && recorded < body.indexOf(run), `${name}이 실행 전에 기록하지 않는다`);
   }
 });
 

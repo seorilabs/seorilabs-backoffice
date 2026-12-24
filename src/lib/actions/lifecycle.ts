@@ -12,13 +12,13 @@ export async function transitionApp(
   appId: string,
   to: Lifecycle,
 ): Promise<{ ok: boolean }> {
-  const { login } = await requireAppWriteAccess(appId);
+  const actor = await requireAppWriteAccess(appId);
 
   const changed = await recordTransition({
-    appId,
+    appId: actor.appId,
     to,
     source: "BACKOFFICE",
-    actorLogin: login,
+    actorLogin: actor.login,
     reason: "수동 전이(보드)",
     signalRef: "manual",
   });
@@ -26,10 +26,10 @@ export async function transitionApp(
   if (changed) {
     await prisma.auditLog.create({
       data: {
-        actorLogin: login,
+        actorLogin: actor.login,
         action: "stage.transition",
         entityType: "App",
-        entityId: appId,
+        entityId: actor.appId,
         payload: { to },
       },
     });
@@ -38,7 +38,7 @@ export async function transitionApp(
 
   revalidatePath("/board");
   revalidatePath("/");
-  revalidatePath(`/apps/${appId}`);
+  revalidatePath(`/apps/${actor.appId}`);
   return { ok: changed };
 }
 
@@ -49,13 +49,13 @@ export async function setAppStatus(
 ): Promise<{ ok: boolean }> {
   const actor = await requireAppWriteAccess(appId);
   const r = await setAppStatusCore({
-    idOrSlug: appId,
+    idOrSlug: actor.appId,
     status,
     actorLogin: actor.login,
   });
   revalidatePath("/");
   revalidatePath("/board");
   revalidatePath("/releases");
-  revalidatePath(`/apps/${appId}`);
+  revalidatePath(`/apps/${actor.appId}`);
   return { ok: Boolean(r) };
 }

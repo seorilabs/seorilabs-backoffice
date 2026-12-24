@@ -73,6 +73,16 @@ export function assertPlatformWriteAccess(
   throw new PlatformAccessError("해당 앱의 플랫폼 관리 변경 권한이 없습니다.");
 }
 
+/**
+ * 서버 동작의 인자는 실행 시점에 타입이 보장되지 않는다. 조회 조건 객체가 그대로 DB 조회에 들어가면
+ * 권한을 확인한 앱과 뒤에서 바꾸는 앱이 달라질 수 있어, 문자열이 아니면 조회하지 않는다.
+ */
+function assertAppIdentifier(value: unknown): asserts value is string {
+  if (typeof value !== "string" || value === "") {
+    throw new PlatformAccessError("앱을 찾을 수 없습니다.");
+  }
+}
+
 /** 앱 하나가 아니라 조직 전체에 영향을 주는 동작은 ADMIN만 수행한다. */
 export function assertAdminAccess(subject: PlatformAccessSubject): void {
   if (!subject.allowlisted || subject.role !== "ADMIN") {
@@ -174,6 +184,7 @@ export async function requireAdminAccess(): Promise<PlatformActor> {
 export async function requirePlatformWriteAccess(
   appSlug: string,
 ): Promise<PlatformWriteActor> {
+  assertAppIdentifier(appSlug);
   const user = await currentPlatformUser();
   const { prisma } = await import("@/lib/prisma");
   const app = await prisma.app.findFirst({
@@ -303,6 +314,7 @@ async function revalidateQueuedPlatformAccess(input: {
 
 /** 앱 개선 초안과 운영 중지·재개는 운영 서비스 write와 달리 PAUSED에서도 허용한다. 동일 DB role·owner 검증을 사용한다. */
 export async function requireAppWriteAccess(appId: string): Promise<PlatformActor & { appId: string }> {
+  assertAppIdentifier(appId);
   const user = await currentPlatformUser();
   const { prisma } = await import("@/lib/prisma");
   const app = await prisma.app.findFirst({
