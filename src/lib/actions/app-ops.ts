@@ -14,6 +14,7 @@ import {
   type AppOpsRunSummary,
 } from "@/lib/app-ops/runs";
 import { requireSession } from "@/lib/auth-helpers";
+import { requireAppWriteAccess } from "@/lib/platform/access";
 import { visibleAppWhere } from "@/lib/domain/app-visibility";
 import { prisma } from "@/lib/prisma";
 
@@ -64,8 +65,8 @@ async function operationApp(appId: string): Promise<OperationApp> {
 export async function dispatchAppOperationAction(
   input: DispatchAppOperationInput,
 ): Promise<DispatchAppOperationResult> {
-  const session = await requireSession();
   try {
+    const actor = await requireAppWriteAccess(input.appId);
     const app = await operationApp(input.appId);
     const prepared = prepareAppOperation({
       manifestValue: app.opsManifest,
@@ -80,7 +81,7 @@ export async function dispatchAppOperationAction(
     await enqueueAppOperation({
       appId: app.id,
       repoFullName: app.repoFullName,
-      actorLogin: session.user.login ?? null,
+      actorLogin: actor.login,
       prepared,
       requestId,
     });

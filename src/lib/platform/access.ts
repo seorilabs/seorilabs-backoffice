@@ -73,6 +73,13 @@ export function assertPlatformWriteAccess(
   throw new PlatformAccessError("해당 앱의 플랫폼 관리 변경 권한이 없습니다.");
 }
 
+/** 앱 하나가 아니라 조직 전체에 영향을 주는 동작은 ADMIN만 수행한다. */
+export function assertAdminAccess(subject: PlatformAccessSubject): void {
+  if (!subject.allowlisted || subject.role !== "ADMIN") {
+    throw new PlatformAccessError("관리자만 실행할 수 있습니다.");
+  }
+}
+
 /**
  * 큐 row를 권한 증명으로 믿지 않는다. worker가 현재 DB 상태와 다시 결합할 때
  * 사용하는 순수 판정 함수다. 직접 row 삽입, 권한 회수 뒤 실행, app 바꿔치기를
@@ -150,6 +157,13 @@ async function currentPlatformUser(): Promise<PlatformActor & { allowlisted: boo
 export async function requirePlatformReadAccess(): Promise<PlatformActor> {
   const user = await currentPlatformUser();
   assertPlatformReadAccess(user);
+  return { userId: user.userId, login: user.login, role: user.role };
+}
+
+/** 조직 전체 동작 직전에 현재 DB의 allowlist와 ADMIN 역할을 다시 확인한다. */
+export async function requireAdminAccess(): Promise<PlatformActor> {
+  const user = await currentPlatformUser();
+  assertAdminAccess(user);
   return { userId: user.userId, login: user.login, role: user.role };
 }
 
@@ -287,7 +301,7 @@ async function revalidateQueuedPlatformAccess(input: {
   });
 }
 
-/** 앱 개선 초안은 운영 서비스 write와 달리 PAUSED에서도 허용한다. 동일 DB role·owner 검증을 사용한다. */
+/** 앱 개선 초안과 운영 중지·재개는 운영 서비스 write와 달리 PAUSED에서도 허용한다. 동일 DB role·owner 검증을 사용한다. */
 export async function requireAppWriteAccess(appId: string): Promise<PlatformActor & { appId: string }> {
   const user = await currentPlatformUser();
   const { prisma } = await import("@/lib/prisma");

@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "level": "L3",
+  "baseline": "0627afa79537b23c28f91cfd315160ef85619298",
+  "changedFeatures": [
+    "auth-and-app-rbac",
+    "portfolio-and-app-workspace",
+    "issues-planning-and-stage-transitions",
+    "app-operation-tools-and-history",
+    "settings-diagnostics-and-admin-controls"
+  ],
+  "environments": [
+    "dev"
+  ],
+  "redesign": false,
+  "foundationRerun": true,
+  "floorOverrides": [],
+  "release": {
+    "markets": [
+      "service"
+    ],
+    "until": "public"
+  }
+}

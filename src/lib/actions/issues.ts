@@ -3,7 +3,7 @@
 import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
-import { requireSession } from "@/lib/auth-helpers";
+import { requireAdminAccess, requireAppWriteAccess } from "@/lib/platform/access";
 import { createIssue } from "@/lib/github/write";
 import { upsertIssue } from "@/lib/sync/mirror";
 import { toggleApprovalCore } from "@/lib/core/approvals";
@@ -52,15 +52,13 @@ function renderBody(input: PlanningIntake, clientReqId: string): string {
 export async function createPlanningIssue(
   input: PlanningIntake,
 ): Promise<{ number: number; htmlUrl: string }> {
-  const session = await requireSession();
-  const login = session.user.login ?? "unknown";
-  const clientReqId = randomUUID();
-  const body = renderBody(input, clientReqId);
   const app = await prisma.app.findFirst({
     where: { repoFullName: input.repoFullName, ...visibleAppWhere },
     select: { id: true },
   });
   if (!app) throw new Error(HIDDEN_APP_ERROR);
+  const { login } = await requireAppWriteAccess(app.id);
+  const body = renderBody(input, randomUUID());
 
   const created = await createIssue({
     repoFullName: input.repoFullName,
@@ -106,8 +104,23 @@ export async function toggleApproval(input: {
   on: boolean;
   reason?: string;
 }): Promise<{ ok: boolean }> {
-  const session = await requireSession();
-  const login = session.user.login ?? "unknown";
+  const issue = await prisma.issueMirror.findUnique({
+    where: { id: input.issueId },
+    select: { appId: true, repoFullName: true },
+  });
+  if (!issue) throw new Error("이슈를 찾을 수 없습니다.");
+  const appId =
+    issue.appId ??
+    (
+      await prisma.app.findUnique({
+        where: { repoFullName: issue.repoFullName },
+        select: { id: true },
+      })
+    )?.id;
+  // 앱에 속하지 않는 인프라 저장소의 승인은 앱 소유권으로 판단할 수 없어 관리자만 처리한다.
+  const { login } = appId
+    ? await requireAppWriteAccess(appId)
+    : await requireAdminAccess();
   await toggleApprovalCore({ ...input, actorLabel: `@${login}` });
   revalidatePath("/approvals");
   revalidatePath("/issues");

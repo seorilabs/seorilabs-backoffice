@@ -4,22 +4,15 @@ import { revalidatePath } from "next/cache";
 import type { Lifecycle, AppStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { recordTransition } from "@/lib/sync/transition";
-import { requireSession } from "@/lib/auth-helpers";
 import { setAppStatusCore } from "@/lib/core/app-status";
-import { HIDDEN_APP_ERROR, visibleAppWhere } from "@/lib/domain/app-visibility";
+import { requireAppWriteAccess } from "@/lib/platform/access";
 
 // 보드에서 수동 라이프사이클 전이.
 export async function transitionApp(
   appId: string,
   to: Lifecycle,
 ): Promise<{ ok: boolean }> {
-  const session = await requireSession();
-  const login = session.user.login ?? null;
-  const app = await prisma.app.findFirst({
-    where: { id: appId, ...visibleAppWhere },
-    select: { id: true },
-  });
-  if (!app) throw new Error(HIDDEN_APP_ERROR);
+  const { login } = await requireAppWriteAccess(appId);
 
   const changed = await recordTransition({
     appId,
@@ -54,11 +47,11 @@ export async function setAppStatus(
   appId: string,
   status: AppStatus,
 ): Promise<{ ok: boolean }> {
-  const session = await requireSession();
+  const actor = await requireAppWriteAccess(appId);
   const r = await setAppStatusCore({
     idOrSlug: appId,
     status,
-    actorLogin: session.user.login ?? null,
+    actorLogin: actor.login,
   });
   revalidatePath("/");
   revalidatePath("/board");

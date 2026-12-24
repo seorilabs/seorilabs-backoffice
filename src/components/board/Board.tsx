@@ -90,6 +90,7 @@ function Column({ stage, apps }: { stage: Lifecycle; apps: BoardApp[] }) {
 
 export function Board({ apps: initial }: { apps: BoardApp[] }) {
   const [apps, setApps] = useState(initial);
+  const [error, setError] = useState<string | null>(null);
   const [, startTransition] = useTransition();
   const router = useRouter();
   const sensors = useSensors(
@@ -103,6 +104,7 @@ export function Board({ apps: initial }: { apps: BoardApp[] }) {
     const app = apps.find((a) => a.id === appId);
     if (!app || app.stage === overStage) return;
 
+    setError(null);
     // optimistic
     setApps((prev) =>
       prev.map((a) => (a.id === appId ? { ...a, stage: overStage } : a)),
@@ -113,6 +115,7 @@ export function Board({ apps: initial }: { apps: BoardApp[] }) {
         router.refresh();
       } catch {
         // 실패 시 롤백
+        setError(`${app.displayName}의 단계를 바꾸지 못했습니다. 이 앱의 운영 권한이 있는지 확인해 주세요.`);
         setApps((prev) =>
           prev.map((a) => (a.id === appId ? { ...a, stage: app.stage } : a)),
         );
@@ -122,6 +125,7 @@ export function Board({ apps: initial }: { apps: BoardApp[] }) {
 
   return (
     <DndContext sensors={sensors} onDragEnd={onDragEnd}>
+      {error && <p role="alert" className="mb-3 text-sm text-red-700">{error}</p>}
       <div className="-mx-4 overflow-x-auto px-4 pb-2 sm:mx-0 sm:px-0">
         <div className="grid min-w-[720px] grid-cols-6 gap-3">
           {STAGES.map((s) => (
