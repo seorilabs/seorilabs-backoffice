@@ -1,8 +1,10 @@
+import { AccessDenied } from "@/components/AccessDenied";
+import { isAccessDenied } from "@/lib/page-access";
 import { requireHuman } from "@/lib/supervisor/auth";
 import { SupervisorInbox } from "./supervisor-inbox";
 export const dynamic = "force-dynamic";
 export default async function SupervisorPage() {
-  await requireHuman();
+  if (await isAccessDenied(() => requireHuman())) return <AccessDenied title="대표 에이전트" />;
   return (
     <main className="mx-auto max-w-6xl px-4 py-6 sm:p-8">
       <h1 className="text-2xl font-semibold">대표 에이전트</h1>

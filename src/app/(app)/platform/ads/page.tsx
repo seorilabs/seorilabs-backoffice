@@ -1,3 +1,5 @@
+import { AccessDenied } from "@/components/AccessDenied";
+import { isAccessDenied } from "@/lib/page-access";
 import { PlatformAdsConsole } from "@/components/platform/PlatformAdsConsole";
 import { requirePlatformReadAccess } from "@/lib/platform/access";
 import { createPlatformReadClient, platformReadConfiguration } from "@/lib/platform/read-client";
@@ -6,7 +8,7 @@ import { prisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
 export default async function PlatformAdsPage() {
-  await requirePlatformReadAccess();
+  if (await isAccessDenied(requirePlatformReadAccess)) return <AccessDenied title="광고 관리" />;
   const configuration = platformReadConfiguration();
   if (!configuration.configured) {
     return <section role="status" className="space-y-2">

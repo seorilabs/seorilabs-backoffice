@@ -335,7 +335,7 @@ manifest_drift() {
     case "$manifest" in
       provider-audit-trigger-verifier.yaml | vault-rag.yaml) continue ;;
     esac
-    printf '%s\n' "$listed" | grep -Fxq "$manifest" || drift="$drift $manifest"
+    grep -Fxq "$manifest" <<<"$listed" || drift="$drift $manifest"
   done
   printf '%s' "${drift# }"
 }
@@ -628,7 +628,7 @@ verifier_code="$(grep -v '^[[:space:]]*#' "$here/deploy-backoffice.sh" \
   | grep -v '^[[:space:]]*echo ' \
   | grep 'provider-audit-trigger-verifier\|provider-audit-trigger-recovery' || true)"
 if [ "$(printf '%s\n' "$verifier_code" | grep -c 'k8s/provider-audit-trigger-verifier.yaml')" -ne 2 ] ||
-   printf '%s\n' "$verifier_code" | grep -qE '(apply|create|render)[[:space:]]'; then
+   grep -qE '(apply|create|render)[[:space:]]' <<<"$verifier_code"; then
   echo "FAIL deploy script가 verifier/recovery manifest를 apply·create 대상에 포함했다" >&2
   printf '%s\n' "$verifier_code" >&2
   exit 1

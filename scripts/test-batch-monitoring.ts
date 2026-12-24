@@ -44,22 +44,25 @@ async function main() {
   await local(first, "failed", 1);
   await drainAllNotifications(100);
   assert.equal(captured.filter((request) => request.url.endsWith("/chat.postMessage") && request.body.channel === "C000BATCH").length, 1);
-  assert.equal(captured.filter((request) => request.url.endsWith("/chat.postMessage") && request.body.channel === "C000OPS").length, 1);
+  assert.equal(captured.filter((request) => request.url.endsWith("/chat.postMessage") && request.body.channel === "C000OPS").length, 0, "수집 실패는 장애 채널에 겹쳐 보내지 않는다");
   await local(second, "succeeded", 2);
   await drainAllNotifications(100);
-  assert.ok(captured.some((request) => request.url.endsWith("/chat.update") && request.body.channel === "C000OPS"));
-  assert.equal(await prisma.notificationEvent.count({ where: { dedupeKey: `batch-result:batch:local:${first}` } }), 1);
+  assert.ok(captured.some((request) => request.url.endsWith("/chat.update") && request.body.channel === "C000BATCH"), "복구는 실패 카드에 표시한다");
+  const beforeSuccess = captured.length;
+  await local("44444444-4444-4444-8444-444444444444", "succeeded", 4);
+  await drainAllNotifications(100);
+  assert.equal(captured.length, beforeSuccess, "정상 실행은 알리지 않는다");
 
   process.env.SLACK_CHANNEL_BATCH_MONITORING_ID = "";
   const third = "33333333-3333-4333-8333-333333333333";
-  await local(third, "succeeded", 6);
+  await local(third, "failed", 6);
   const before = captured.length;
   await drainAllNotifications(100);
-  const missingChannel = await prisma.notificationDelivery.findFirstOrThrow({ where: { event: { dedupeKey: `batch-result:batch:local:${third}` } } });
+  const missingChannel = await prisma.notificationDelivery.findFirstOrThrow({ where: { destinationKey: "batch-monitoring" }, orderBy: { createdAt: "desc" } });
   assert.notEqual(missingChannel.status, "SENT");
   assert.equal(captured.length, before);
   assert.ok(captured.every((request) => !JSON.stringify(request.body).includes("isolated-fixture")));
-  console.log(JSON.stringify({ passed: true, verified: ["KDP per-run dedupe", "incident recovery", "missing channel not sent", "Slack HTTP delivery readback"],
+  console.log(JSON.stringify({ passed: true, verified: ["KDP per-run dedupe", "collection failure stays out of ops alerts", "incident recovery", "success not sent", "missing channel not sent", "Slack HTTP delivery readback"],
     messages: captured.filter((request) => request.body.channel === "C000BATCH").map((request) => request.body) }));
 }
 main().finally(async () => { globalThis.fetch = originalFetch; await prisma.$disconnect(); });

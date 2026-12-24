@@ -7,7 +7,9 @@
 #
 # CD 가 실제로 쓰는 이미지 매니페스트를 그대로 넣어 돌린다. 매니페스트에서
 # 이미지 줄이 사라지거나 이름이 바뀌면 여기서 걸린다.
-set -uo pipefail
+# pipefail을 켜지 않는다. `printf | grep -q`에서 grep이 먼저 끝나면 printf가 SIGPIPE로 끊겨
+# 찾은 것도 못 찾은 것으로 처리된다. 판정은 파이프 마지막의 grep 결과로만 한다.
+set -u
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "$here/.." && pwd)"

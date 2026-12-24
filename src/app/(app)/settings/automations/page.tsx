@@ -1,3 +1,5 @@
+import { AccessDenied } from "@/components/AccessDenied";
+import { isAccessDenied } from "@/lib/page-access";
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { requirePlatformReadAccess } from "@/lib/platform/access";
@@ -14,7 +16,7 @@ const labels: Record<string, string> = {
   CANCELLED: "취소",
 };
 export default async function Page() {
-  await requirePlatformReadAccess();
+  if (await isAccessDenied(requirePlatformReadAccess)) return <AccessDenied title="자동 실행 관리" />;
   const [definitions, runs, permits] = await Promise.all([
     prisma.automationDefinition.findMany({
       include: { app: { select: { id: true, displayName: true, status: true } } },

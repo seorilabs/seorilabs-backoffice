@@ -1,3 +1,5 @@
+import { AccessDenied } from "@/components/AccessDenied";
+import { isAccessDenied } from "@/lib/page-access";
 import { PlatformUpdateConsole } from "@/components/platform/PlatformUpdateConsole";
 import { PlatformVersionDistributionView } from "@/components/platform/PlatformVersionDistribution";
 import { env } from "@/lib/env";
@@ -13,7 +15,7 @@ import { prisma } from "@/lib/prisma";
 export const dynamic = "force-dynamic";
 
 export default async function PlatformUpdatesPage() {
-  await requirePlatformReadAccess();
+  if (await isAccessDenied(requirePlatformReadAccess)) return <AccessDenied title="업데이트 관리" />;
   const apps = await prisma.app.findMany({
     where: { status: "ACTIVE" },
     select: { slug: true, platformAppId: true, displayName: true },
