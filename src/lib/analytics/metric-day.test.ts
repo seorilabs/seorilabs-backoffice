@@ -75,7 +75,7 @@ test("toGa4TableSuffix 는 events_YYYYMMDD 접미사", () => {
 // 소스 계약: UTC 기준 "어제"를 내던 옛 함수가 되살아나면 00:00~08:59 KST 구간에서
 // 기준일이 다시 하루 밀린다. 이름만 남아도 실패하게 고정한다.
 test("소스 계약: latestClosedDay·kstDayStart 는 코드베이스에 남지 않는다", () => {
-  const offenders = ["src/lib/ga4/datasets.ts", "src/lib/core/operations-report.ts"];
+  const offenders = ["src/lib/ga4/datasets.ts"];
   for (const path of offenders) {
     const src = readFileSync(path, "utf8");
     assert.equal(/latestClosedDay|kstDayStart/.test(src), false, `${path} 에 옛 날짜 함수가 남아 있다`);

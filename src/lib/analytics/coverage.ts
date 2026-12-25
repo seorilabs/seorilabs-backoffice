@@ -200,42 +200,6 @@ export async function recordCollectionFailure(
   );
 }
 
-/**
- * 착지 프로브 전용. 지표를 수집하지 않고 "소스 테이블이 생겼다"만 남긴다.
- * 이미 찍힌 landedAt 은 덮지 않는다 — 처음 본 시각이어야 발행 시각 판단에 쓸 수 있다.
- */
-export async function recordLanding(input: {
-  source: MetricSource;
-  appId: string;
-  listingId?: number;
-  day: string;
-  now: Date;
-}): Promise<boolean> {
-  const part = { ...input, listingId: input.listingId ?? 0 };
-  const key = ledgerKey(part);
-  const prior = await prisma.metricCollectionLedger.findUnique({
-    where: key,
-    select: { landedAt: true },
-  });
-  if (prior?.landedAt) return false;
-  await prisma.metricCollectionLedger.upsert({
-    where: key,
-    create: {
-      source: part.source,
-      appId: part.appId,
-      listingId: part.listingId,
-      day: toDbDay(part.day),
-      state: "not_landed",
-      sealed: false,
-      landedAt: input.now,
-      observedAt: input.now,
-      observations: 1,
-    },
-    update: { landedAt: input.now },
-  });
-  return true;
-}
-
 // ── 읽기: 기준일 해석과 날짜별 커버리지 ────────────────────────────────────
 
 /**

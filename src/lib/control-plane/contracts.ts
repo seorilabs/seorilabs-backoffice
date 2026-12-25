@@ -1782,15 +1782,5 @@ export const automationDefinitionCommandSchema = z.discriminatedUnion("command",
   z.object({ command: z.literal("RETRY_RUN"), runId: z.string().min(1).max(191) }).strict(),
 ]);
 
-export const fleetProjectFieldsSchema = z.object({
-  priority: z.string().min(1).max(64).nullable(),
-  app: z.string().min(1).max(191),
-  kind: z.string().min(1).max(64),
-  lifecycle: z.string().min(1).max(64),
-  agent: z.string().min(1).max(64),
-  approval: z.string().min(1).max(64),
-  outcome: z.string().min(1).max(64),
-}).strict();
-
 export const sourceShaSchema = sha40;
 export const artifactChecksumSchema = sha256;

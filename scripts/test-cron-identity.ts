@@ -18,7 +18,6 @@ async function main() {
   const ports = { prisma, retryPrismaConflict, normalizeLabels, priorityFromLabels, isAutopilot, hasEvidence, isBlocked,
     resolveAppId: async () => app.id, BO_MARKER: /<!--\s*bo:req=([0-9a-fA-F-]+)\s*-->/,
     getInstallationOctokit: async () => ({ rest: { issues: { get: async () => ({ data: current }) } } }),
-    upsertFleetProjectProjection: async () => {},
   };
   const upsert = new Function(...Object.keys(ports), `${compiled}; return upsertIssue;`)(...Object.values(ports));
   await Promise.all([upsert(repo, current), upsert(repo, current)]);

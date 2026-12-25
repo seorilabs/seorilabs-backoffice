@@ -76,7 +76,6 @@ payload·result에는 비밀번호, TOTP seed, cookie, API key, receipt 또는 �
 | `POST` | `/api/control-plane/automation-definitions/{id}/commands` | 즉시 실행, pause/resume, run cancel/dead-letter retry |
 | `POST` | `/api/control-plane/source-remediation-definitions` | P6/P7 discovery catch-22 전용 단발 routine 생성. exact repo/issue/discovery generation/source SHA/reason을 잠그고 같은 transaction에서 occurrence·AgentRun까지 만든다 |
 | `POST` | `/api/admin/automation/schedule` | webhook inbox, 누락 schedule, 만료 lease, terminal PR guard 조정 |
-| `POST` | `/api/admin/automation/project-projections` | Fleet Project desired를 적용하고 실제 field를 readback |
 
 Config payload는 생성 API 이후 수정 경로가 없다. activation snapshot은 canonical JSON의 SHA-256과
 HMAC을 저장하며 resolved manifest가 이를 다시 검증한다. 서명 키가 없거나 값이 맞지 않으면
@@ -636,34 +635,15 @@ control-plane bearer endpoint는 이 전이를 제공하지 않는다. 이 상�
   정의가 잠근 generation/source SHA/reason이 지금도 정확히 같을 때만 run을 `PENDING`으로
   되돌린다. 되살린 run도 claim 시점의 issue scope digest와 READY_PR canary gate를 다시 통과해야 한다.
 
-## Scheduler와 Project projection
+## Scheduler
 
 GitHub delivery와 allowlist된 Issue observation 또는 정식 tag의 공개 ref·source SHA·checksum `AutomationIngressEvent`는 같은 transaction에 기록한다. scheduler는 Issue 재처리마다 GitHub API로 현재 상태를 readback하고 durable observation보다 오래되지 않았음을 확인한 뒤 IssueMirror를 수렴시킨다. 구형 payload 없는 Issue inbox도 같은 readback 경로로 복구한다. 정식 tag는 같은 inbox에서 출시노트를 재생하되 `${GITHUB_ORG}/platform`은 immutable Platform publisher의 소유권을 보존하기 위해 외부 발행 없이 처리 완료한다. scheduler는 실패·중단된 inbox와
 마지막 occurrence 이후의 UTC schedule slot을 재소진하며 delivery source key, definition/slot unique key,
 issue work key로 중복 occurrence와 run을 막는다. pause 기간은 resume anchor로 건너뛰므로 재개가 과거 slot을
 한꺼번에 실행하지 않는다.
 
-`Priority`, `App`, `Kind`, `Lifecycle`, `Agent`, `Approval`, `Outcome`은
-`FleetProjectProjection.desired`에만 투영된다. claim은 GitHub Issue mirror와 queue 상태만 읽으며 Project field를
-실행 신호로 사용하지 않는다. `FleetProjectBinding` singleton은 owner organization, project number,
-고정 title `Seorilabs Fleet`, 검증된 node ID와 GitHub App의 공개 `organization_projects` grant만 저장한다.
-`PUT /api/control-plane/fleet-project-binding`은 optimistic revision과 Idempotency-Key를 요구하며 Project를
-생성·변경하지 않는다. Project write 직전 exact `ACTIVE + MANAGED + PRODUCT_APP + current source`와 중앙
-binding revision을 다시 확인하고 stale binding은 `SUPERSEDED`로 닫는다. Project write 뒤 실제 field를 다시
-읽어 current relation CAS가 일치할 때만 `APPLIED`로 기록한다.
-
-GitHub App installation에 organization Projects `write` 이상이 없으면 Project query를 실행하지 않고
-`HUMAN_PERMISSION_REQUIRED / GITHUB_ORG_PROJECTS_WRITE_PERMISSION_REQUIRED`로 닫는다. 이 상태를 Project
-부재로 해석하지 않는다. 권한이 확인된 뒤 node/title/owner/number/URL readback이 불일치할 때만
-`IDENTITY_MISMATCH`, provider read 실패는 `READBACK_REQUIRED`다.
-
-`FleetProjectProjection` drain은 전용 scheduler CronJob `backoffice-fleet-project-projection`이
-`/api/admin/automation/project-projections`를 매분 호출해 소진한다. CronJob은 배포 중에도
-`suspend: false`로 계속 실행되므로 배포 catch-up Job은 source 전체 scan과 외부 GitHub readback을
-중복 호출하지 않는다. 중복 schedule과 webhook은 projection claim CAS가 한 번만 적용한다. 같은 endpoint가
-중앙 binding readback과 기존 ACTIVE PRODUCT_APP Issue source reconciliation을 먼저 수행하므로 앱별
-`projectV2Id` 입력은 필요하지 않다. `k8s/scheduler-cronjobs.yaml`의 CronJob은 배포 스크립트가 직접 apply한다.
-`Seorilabs Fleet` Project 생성과 GitHub App organization Projects 권한 승인은 사람 전용 gate다.
+claim은 GitHub Issue mirror와 queue 상태만 읽는다. 조직 GitHub Project와는 동기화하지 않는다.
+`k8s/scheduler-cronjobs.yaml`의 CronJob은 배포 스크립트가 직접 apply한다.
 
 ## GitHub repository webhook
 

@@ -5,7 +5,6 @@ import { shiftMetricDay, toDbDay } from "@/lib/analytics/metric-day";
 import { prisma } from "@/lib/prisma";
 import { discoverOperationalSignals } from "@/lib/insights/triggers";
 import { sendDailyKeywordRanks } from "@/lib/market/daily-ranks";
-import { sendOperationsSummary } from "@/lib/core/operations-report";
 import { drainAllNotifications } from "@/lib/notifications/deploy";
 import { enqueueNotification } from "@/lib/notifications/outbox";
 import { recordIncident } from "@/lib/notifications/incidents";
@@ -73,14 +72,6 @@ async function main() {
     }),
     0,
     "수집 실패·회복은 사람 보고 신호가 아니다",
-  );
-  await sendOperationsSummary(at(150));
-  assert.equal(
-    await prisma.notificationEvent.count({
-      where: { dedupeKey: `metrics:operations:${policyDay}` },
-    }),
-    0,
-    "회복 횟수 요약을 발행하지 않는다",
   );
 
   process.env.SLACK_ENABLED = "true";

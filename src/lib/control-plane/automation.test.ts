@@ -10,7 +10,6 @@ import {
   automationIdempotencyKey,
   definitionKey,
   dueScheduleSlots,
-  fleetProjectFields,
 } from "@/lib/control-plane/automation";
 import {
   isManagedAutomationDefinition,
@@ -142,26 +141,6 @@ test("Fleet automation은 MANAGED exact-source registration에서만 실행된�
   assert.equal(repositoryAutomationEligible({ ...legacyManaged, managementKind: "UNCLASSIFIED" }), false);
   assert.equal(repositoryAutomationEligible({ ...legacyManaged, managementKind: "PLATFORM_PRODUCER" }), false);
   assert.equal(repositoryAutomationEligible(null), false);
-});
-
-test("Project projection은 고정 7개 field만 만들고 approval을 label에서 읽는다", () => {
-  assert.deepEqual(fleetProjectFields({
-    appSlug: "happy-farm",
-    lifecycle: "QA",
-    priority: "P1",
-    labels: ["autopilot", "kind:platform", "approval:release"],
-    agentKind: "CODEX",
-    runStatus: "RUNNING",
-    issueState: "OPEN",
-  }), {
-    priority: "P1",
-    app: "happy-farm",
-    kind: "platform",
-    lifecycle: "QA",
-    agent: "CODEX",
-    approval: "release",
-    outcome: "RUNNING",
-  });
 });
 
 test("worker 결과 계약은 공개 usage만 허용하고 credential 후보와 임의 field를 거부한다", () => {
@@ -714,10 +693,10 @@ test("RESULT_UNKNOWN은 새 readback lease 재claim 뒤에만 resolve되고 muta
   assert.match(mutation, /status: "PENDING"[\s\S]*auditLog\.create/);
 });
 
-test("Project projection은 claim source가 아니며 durable scheduler가 운영 manifest에 고정된다", () => {
+test("GitHub Project는 claim source가 아니며 durable scheduler가 운영 manifest에 고정된다", () => {
   const queue = readFileSync(join(process.cwd(), "src/lib/control-plane/agent-queue.ts"), "utf8");
   const deployedSchedulers = readFileSync(join(process.cwd(), "k8s/scheduler-cronjobs.yaml"), "utf8");
-  assert.doesNotMatch(queue, /fleetProjectProjection|projectNodeId|ProjectV2/);
+  assert.doesNotMatch(queue, /projectNodeId|ProjectV2/);
   assert.match(deployedSchedulers, /name: backoffice-automation-scheduler/);
   assert.match(deployedSchedulers, /schedule: "\* \* \* \* \*"[\s\S]*suspend: false/);
   assert.match(deployedSchedulers, /\/api\/admin\/automation\/schedule/);
@@ -736,7 +715,6 @@ test("closed 또는 blocked issue의 work key는 eligibility가 돌아왔을 때
   assert.match(service, /work_key_released_ineligible/);
   assert.match(service, /workKey: \{ not: null \}[\s\S]*data: \{ workKey: null \}/);
   assert.match(service, /cancellation_readback_required/);
-  assert.match(service, /single Seorilabs Fleet Project|단일 Seorilabs Fleet Project/);
 });
 
 test("generic worker contract은 Codex와 Claude 설치를 각각 하나로 제한한다", () => {

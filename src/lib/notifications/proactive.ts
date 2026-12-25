@@ -184,8 +184,3 @@ export async function sendDailyDigest(now: Date): Promise<DailyDigestResult> {
     queued: true,
   };
 }
-
-export async function sendWeeklyLiveopsReview(now = new Date()): Promise<void> {
-  const { publishWeeklySignals } = await import("@/lib/insights/triggers");
-  await publishWeeklySignals(now);
-}

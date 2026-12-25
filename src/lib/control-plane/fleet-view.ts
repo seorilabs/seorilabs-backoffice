@@ -353,22 +353,6 @@ export async function getFleetOperationsView(appId: string) {
           updatedAt: true,
         },
       },
-      fleetProjectProjections: {
-        orderBy: { updatedAt: "desc" },
-        take: 30,
-        select: {
-          id: true,
-          projectNodeId: true,
-          issueNumber: true,
-          desired: true,
-          observed: true,
-          status: true,
-          attempts: true,
-          lastError: true,
-          appliedAt: true,
-          updatedAt: true,
-        },
-      },
       reauthRequests: {
         orderBy: { createdAt: "desc" },
         take: 30,
@@ -597,12 +581,6 @@ export async function getFleetOperationsView(appId: string) {
     reauthRequests: app.reauthRequests.map((request) => ({
       ...request,
       reason: reauthPublicReason(request.gate),
-    })),
-    fleetProjectProjections: app.fleetProjectProjections.map((projection) => ({
-      ...projection,
-      desired: redactFleetJson(projection.desired),
-      observed: redactFleetJson(projection.observed),
-      lastError: redactFleetError(projection.lastError),
     })),
     recentRuns: recentRuns.map((run) => ({
       ...run,
