@@ -86,13 +86,15 @@ export async function readRevenue(day: string, now: Date, db: Prisma.Transaction
   let playFailed = false, playDenied = 0, playMissing = 0, playUpdated: string | null = null;
   for (const { latest, ok, coverage } of await latestPlaySales(now, db)) {
     const recent = latest !== null && latest.startedAt >= fresh;
-    if (recent && latest.status === "needs_input") playDenied++;
+    const denied = recent && latest.status === "needs_input";
+    if (denied) playDenied++;
     else if (!ok || !recent) playFailed = true;
     if (!coverage) continue;
     cells.push(...playSaleCells(coverage.sales, packages));
     const updated = coverage.files.find((file) => file.month === month)?.updatedAt?.slice(0, 10);
     if (ok && recent && !updated) playMissing++;
-    if (updated && (!playUpdated || updated > playUpdated)) playUpdated = updated;
+    // 볼 수 없는 계정의 지난 판매는 합계에 남기되, 옛 파일 날짜를 갱신일로 적지 않는다.
+    if (!denied && updated && (!playUpdated || updated > playUpdated)) playUpdated = updated;
   }
 
   const store = makeBookSalesStore(db), books = [];

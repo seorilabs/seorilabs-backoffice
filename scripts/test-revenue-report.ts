@@ -23,7 +23,7 @@ async function main() {
   } });
   const play = async (startedAt: string, sales: object[], status = "observed") => {
     for (const [index, target] of PLAY_SALES_ACCOUNTS.entries()) await prisma.sourceCollectionRun.create({ data: { source: PLAY_SALES_SOURCE, target, startedAt: new Date(startedAt), completedAt: new Date(startedAt),
-      status: index ? "not_landed" : status, ...(status === "failed" && !index ? { errorCode: "PLAY_SALES_READ_FAILED" } : { coverage: { files: [{ month: "2026-11", generation: null, updatedAt: null }, { month: "2026-12", generation: index ? null : "1", updatedAt: index ? null : "2026-12-23T00:00:00.000Z" }], sales: index ? [] : JSON.parse(JSON.stringify(sales)) } }) } });
+      status: index ? "not_landed" : status, ...(["failed", "needs_input"].includes(status) && !index ? { errorCode: status === "failed" ? "PLAY_SALES_READ_FAILED" : "PLAY_SALES_PERMISSION_REQUIRED" } : { coverage: { files: [{ month: "2026-11", generation: null, updatedAt: null }, { month: "2026-12", generation: index ? null : "1", updatedAt: index ? null : "2026-12-23T00:00:00.000Z" }], sales: index ? [] : JSON.parse(JSON.stringify(sales)) } }) } });
   };
   const book = (capturedAt: string, runId: string, units: number) => ingestBookSales({ schemaVersion: 1, account: "kdp-wellknowngeek", month: "2026-12", capturedAt, runId, kind: "snapshot", periodEnd: capturedAt.slice(0, 10), sourceHash: "b".repeat(64),
     rows: [{ kind: "royalty", date: "2026-12-20", title: "그림책 B", identifier: "B000000001", marketplace: "Amazon.com", format: "paperback", unitsSold: units, refunds: 0, netUnits: units, royalty: (units * 1.5).toFixed(2), currency: "USD", transactionType: "Standard" }] }, new Date(capturedAt));
@@ -92,6 +92,15 @@ async function main() {
   const state = async (day: string) => (await metricSourceInventory(day, prisma, new Date("2026-12-25T03:00:00Z"))).find((row) => row.source === "play-sales" && row.appId === app.id)!;
   assert.equal((await state("2026-12-22")).state, "needs_input");
   assert.deepEqual([(await state("2026-12-24")).state, (await state("2026-12-24")).dataThrough], ["observed", "2026-12-22"]);
-  console.log(JSON.stringify({ ok: true, provisionalNotDoubled: "passed", lateSaleOnce: "passed", failedSourceKeepsSales: "passed", rerunEditsMessage: "passed", inventoryStable: "passed" }));
+
+  // 읽던 계정이 권한을 잃으면 지난 판매는 합계에 남기고, 볼 수 없는 계정의 옛 날짜를 갱신일로 적지 않는다.
+  await play("2026-12-25T23:00:00Z", [], "needs_input");
+  await sendRevenueReport(new Date("2026-12-26T00:00:00Z"));
+  const third = await body("2026-12-26");
+  assert.match(third, /💎 인앱결제\*\* · 12월 2건 · 4,400원/);
+  assert.match(third, /- ⚠️ Google Play 계정 1개는 판매 자료를 볼 권한 없음/);
+  assert.match(third, /- Google Play 나머지 계정 1개는 12월 판매 파일 없음/);
+  assert.doesNotMatch(third, /Google Play 12월 파일 12-23|환불/);
+  console.log(JSON.stringify({ ok: true, provisionalNotDoubled: "passed", lateSaleOnce: "passed", failedSourceKeepsSales: "passed", rerunEditsMessage: "passed", inventoryStable: "passed", lostAccessKeepsSales: "passed" }));
 }
 main().catch((error) => { console.error(error); process.exitCode = 1; }).finally(() => prisma.$disconnect());
