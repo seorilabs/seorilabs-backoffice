@@ -103,10 +103,12 @@ test("자료가 없거나 수집에 실패한 스토어를 0으로 숨기지 않
 test("볼 수 없는 Google Play 계정과 파일이 없는 계정을 다른 계정의 자료로 가리지 않는다", () => {
   const play = (value: RevenueBasis["play"]) => report([], [], "2026-12-25", { ...basis, play: value });
   const denied = play({ failed: false, denied: 1, missing: 0, updatedDay: "2026-12-20" });
-  assert.match(denied, /- ⚠️ Google Play 계정 1개는 판매 자료를 볼 권한 없음 · Play Console의 재무 데이터 보기 권한 필요/);
+  assert.match(denied, /- ⚠️ Google Play 계정 1개는 판매 자료를 볼 권한 없음 · Play Console의 재무 데이터 보기 권한 확인 필요/);
   assert.match(denied, /- Google Play 12월 파일 12-20 갱신 · 판매 뒤 3~7일에 반영/);
   assert.doesNotMatch(denied, /최근 수집 실패/);
   assert.match(play({ failed: false, denied: 0, missing: 1, updatedDay: "2026-12-20" }), /- Google Play 12월 파일 12-20 갱신 · 계정 1개는 파일 없음 · 판매 뒤 3~7일에 반영/);
+  assert.match(play({ failed: false, denied: 1, missing: 1, updatedDay: null }), /- Google Play 나머지 계정 1개는 12월 판매 파일 없음 · 판매 뒤 3~7일에 반영/);
+  assert.match(play({ failed: true, denied: 0, missing: 1, updatedDay: null }), /- ⚠️ Google Play 최근 수집 실패 · 확인된 자료 없음 · 계정 1개는 파일 없음/);
   // 모든 계정을 볼 수 없으면 "파일 없음"이라고 쓰지 않는다.
   assert.doesNotMatch(play({ failed: false, denied: 2, missing: 0, updatedDay: null }), /판매 파일 없음/);
 });

@@ -74,9 +74,9 @@ export interface PlaySalesPorts {
   save(run: PlaySalesRun): Promise<unknown>;
 }
 
-/** 저장소 자체가 없을 때도 404라서 문구로 가른다. 계정 번호가 틀리면 판매가 조용히 빠진다. */
+/** 저장소 자체가 없을 때도 404다. 파일이 없다는 응답만 인정하고 나머지는 실패로 알려야 판매가 조용히 빠지지 않는다. */
 export function isMissingSalesFile(error: unknown): boolean {
-  return (error as { code?: unknown }).code === 404 && !/bucket does not exist/i.test(error instanceof Error ? error.message : "");
+  return (error as { code?: unknown }).code === 404 && /no such object/i.test(error instanceof Error ? error.message : "");
 }
 
 async function readSalesFile(account: string, month: string) {

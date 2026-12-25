@@ -76,5 +76,6 @@ test("저장소가 없거나 볼 수 없는 것을 판매 파일이 없는 것�
   const error = (code: number, message: string) => Object.assign(new Error(message), { code });
   assert.equal(isMissingSalesFile(error(404, "No such object: pubsite_prod_1/sales/salesreport_202612.zip")), true);
   assert.equal(isMissingSalesFile(error(404, "The specified bucket does not exist.")), false);
+  assert.equal(isMissingSalesFile(error(404, "Not Found")), false, "모르는 응답은 파일 없음으로 추정하지 않는다");
   assert.equal(isMissingSalesFile(error(403, "does not have storage.objects.get access")), false);
 });

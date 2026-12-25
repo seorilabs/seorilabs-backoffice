@@ -6,8 +6,7 @@
     "metric-report-highlights-finance-liveops",
     "book-sales-collection",
     "app-and-market-metrics",
-    "collection-health",
-    "ait-console-pod-collection"
+    "collection-health"
   ],
   "environments": ["dev"],
   "redesign": false,

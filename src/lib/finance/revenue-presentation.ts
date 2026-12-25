@@ -38,13 +38,13 @@ function restLine(rows: NewRevenue[]): string {
 function basisLines(basis: RevenueBasis, month: string, reportDay: string): string[] {
   const { appStore, play, kdp } = basis, day = (value: string) => shortDay(value, reportDay), monthLabel = `${Number(month.slice(5))}월`;
   const apple = [appStore.failed ? `${appStore.failed}개 앱 수집 실패` : null, appStore.waiting ? `${appStore.waiting}개 앱 자료 대기` : null, appStore.unclassified ? `종류를 모르는 구매 ${appStore.unclassified}건 제외` : null].filter(Boolean).map((note) => ` · ${note}`).join("");
-  const delay = "판매 뒤 3~7일에 반영";
+  const delay = "판매 뒤 3~7일에 반영", missing = play.missing ? ` · 계정 ${play.missing}개는 파일 없음` : "";
   return [
     appStore.through === null ? `- ⚠️ App Store 미수집${apple}` : `- ${appStore.failed || appStore.unclassified ? "⚠️ " : ""}App Store ${day(appStore.through)}까지${apple}`,
-    ...(play.denied ? [`- ⚠️ Google Play 계정 ${play.denied}개는 판매 자료를 볼 권한 없음 · Play Console의 재무 데이터 보기 권한 필요`] : []),
-    ...(play.failed ? [`- ⚠️ Google Play 최근 수집 실패 · ${play.updatedDay ? `${day(play.updatedDay)} 파일 기준` : "확인된 자료 없음"}`]
-      : play.updatedDay ? [`- Google Play ${monthLabel} 파일 ${day(play.updatedDay)} 갱신${play.missing ? ` · 계정 ${play.missing}개는 파일 없음` : ""} · ${delay}`]
-      : play.missing ? [`- Google Play ${monthLabel} 판매 파일 없음 · ${delay}`] : []),
+    ...(play.denied ? [`- ⚠️ Google Play 계정 ${play.denied}개는 판매 자료를 볼 권한 없음 · Play Console의 재무 데이터 보기 권한 확인 필요`] : []),
+    ...(play.failed ? [`- ⚠️ Google Play 최근 수집 실패 · ${play.updatedDay ? `${day(play.updatedDay)} 파일 기준` : "확인된 자료 없음"}${missing}`]
+      : play.updatedDay ? [`- Google Play ${monthLabel} 파일 ${day(play.updatedDay)} 갱신${missing} · ${delay}`]
+      : play.missing ? [`- Google Play ${play.denied ? `나머지 계정 ${play.missing}개는 ` : ""}${monthLabel} 판매 파일 없음 · ${delay}`] : []),
     kdp.failed ? `- ⚠️ KDP 최근 수집 실패 · ${kdp.through ? `${day(kdp.through)}까지` : "확인된 자료 없음"}` : `- KDP ${kdp.through ? `${day(kdp.through)}까지` : "자료 없음"} · 예상 로열티`,
   ];
 }
