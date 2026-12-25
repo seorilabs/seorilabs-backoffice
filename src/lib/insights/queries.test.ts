@@ -2,14 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 let apps: unknown[] = [];
-let excludedSources: string[] = [];
+let runs: Array<{ source: string }> = [];
 (globalThis as unknown as { prisma: unknown }).prisma = {
   app: { findMany: async () => apps },
   sourceCollectionRun: {
-    findMany: async ({ where }: { where: { source: { notIn: string[] } } }) => {
-      excludedSources = where.source.notIn;
-      return [];
-    },
+    findMany: async ({ where }: { where: { source: { notIn: string[] } } }) =>
+      runs.filter((run) => !where.source.notIn.includes(run.source)),
   },
   metricCollectionLedger: { findMany: async () => [] },
 };
@@ -31,9 +29,11 @@ test("끝난 공지 수집은 지난 실패와 예전 설정이 있어도 상태
   apps = [{ ...base, id: "legacy", configRevisions: [{ payload: { schemaVersion: 1, markets: [], monitoring: {
     enabled: true, keywords: [], countries: ["kr"], competitorAppIds: ["990002"],
     officialFeeds: ["android-developers"], checkSupportLinks: false } } }] }];
+  const failed = { id: "run", appId: null, status: "failed", startedAt: new Date(), dataThrough: null, errorCode: "SOURCE_COLLECTION_FAILED" };
+  runs = [{ ...failed, source: "official-policy-feed", target: "android-developers" } as { source: string },
+    { ...failed, source: "apple-competitor", target: "990002:kr" } as { source: string }];
   const { sourceHealth } = await import("./queries");
   const { rows } = await sourceHealth();
-  assert.ok(excludedSources.includes("official-policy-feed"));
   assert.deepEqual(rows.filter((row) => row.source === "official-policy-feed"), []);
-  assert.equal(rows.filter((row) => row.source === "apple-competitor").length, 1);
+  assert.deepEqual(rows.filter((row) => row.source === "apple-competitor").map((row) => row.state), ["failed"]);
 });
