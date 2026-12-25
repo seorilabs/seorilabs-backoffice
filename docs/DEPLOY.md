@@ -376,7 +376,7 @@ gate를 열지 않는다.
 - enqueue는 웹 Pod가 하므로 **웹 Pod와 notification worker 양쪽에** 이 key가 있어야 한다.
 - `github-issues`는 카드 채널(`DISCORD_CARD_CHANNEL_KEYS`)이 아니다. 버튼을 놓지 않으므로
   인터랙션 허용 범위를 넓히지 않는다.
-- 승인 카드·단계 넛지·일일 다이제스트·주간 LiveOps·Godot 버전 체크는 버튼이 실리므로
+- 승인 카드·단계 넛지·일일 다이제스트는 버튼이 실리므로
   `#backoffice`에 남는다.
 
 채널에는 한 줄만 남기고 길어지는 맥락은 **그 메시지에서 시작한 쓰레드**로 보낸다.
@@ -674,13 +674,13 @@ flowchart LR
 
 | 목적지 키 | 무엇이 나가는가 | 생산자 |
 | --- | --- | --- |
-| `backoffice` | 승인·명령 응답, 중요한 개발 변경·필요한 결정 | `proactive.ts`, `webhooks/route.ts`, `godot/version-check.ts` |
+| `backoffice` | 승인·명령 응답, 중요한 개발 변경·필요한 결정 | `proactive.ts`, `webhooks/route.ts` |
 | `metrics-daily` | 21:40 KST 중요한 검색 위치 변화·추세, PNG·같은 기준일 전체 보고서 | `market/daily-ranks.ts` |
 | `action-events` | 신규 계정과 새 버전 첫 유입의 건별 기록. 계정은 앱과 버전, 일별 번호와 제공된 운영 UID 표시 | `platform/operational-events` |
 | `iap`·`ad-rewards` | 결제와 광고 보상 확정의 건별 기록, 결제는 실제·테스트·미확인을 구분 | `platform/operational-events` |
 | `release-ops` | 배포 상태 카드, deploy-all 결과 | `deploy-enqueue.ts` |
 | `ops-alerts` | 장애 카드(`@release_ops` 멘션이 붙는 유일한 목적지) | `incidents.ts`, `analytics/anomalies.ts` |
-| `app-ops` | 매일 09:00 수익 보고와 인프라 비용 보고, 비교 근거 있는 종합 변화·우선순위 | `finance/revenue-report.ts`, `core/finance-report.ts`, `analytics-report.ts`, `operations-report.ts` |
+| `app-ops` | 매일 09:00 수익 보고와 인프라 비용 보고, 비교 근거 있는 종합 변화·우선순위 | `finance/revenue-report.ts`, `core/finance-report.ts`, `analytics-report.ts` |
 | `github-issues` | 중요한 P1 개발 사건, 상세는 GitHub 원문 링크(미설정이면 `backoffice`로 폴백) | `webhooks/route.ts` |
 | `user-reviews` | 신규·수정 리뷰의 건별 원문과 매일 11시 KST 전날 수집분 통계 | `store-reviews/collector.ts`, `daily-statistics.ts` |
 | `private-feed`·`seori-review` | 외부 NATS ingest 전용(`ops.notification.v1.*`) | 저장소 내 생산자 없음 |

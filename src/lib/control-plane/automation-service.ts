@@ -1,6 +1,6 @@
 import { lockAppForNewWork } from "./app-work-lock";
 import crypto from "node:crypto";
-import { Prisma, type FleetProjectProjection } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 
 import {
   AUTOMATION_TEMPLATE_KEY,
@@ -9,7 +9,6 @@ import {
   cadenceForSchedule,
   definitionKey,
   dueScheduleSlots,
-  fleetProjectFields,
   isManagedAutomationDefinition,
   parseManagedAutomationPolicy,
   scheduleForCadence,
@@ -44,10 +43,6 @@ import {
   beginAutomationMutation,
   completeAutomationMutation,
 } from "@/lib/control-plane/automation-mutation";
-import {
-  FLEET_PROJECT_UNCONFIGURED_ID,
-  resolveFleetProjectSource,
-} from "@/lib/control-plane/fleet-project-binding";
 import { ControlPlaneError } from "@/lib/control-plane/service";
 import {
   invalidateRepositoryDiscoveryInTransaction,
@@ -692,8 +687,6 @@ export async function triggerAutomationNow(input: {
     triggerKey: input.requestId,
     scheduledFor: input.now ?? new Date(),
   });
-  const runId = result.occurrence.runs[0]?.id;
-  if (runId) await refreshRunFleetProjection(runId);
   return result;
 }
 
@@ -977,7 +970,6 @@ export async function executeAutomationCommand(input: {
       result = await retryAgentRun({ runId: input.command.runId, actor: input.actor, requestId: input.requestId });
       break;
   }
-  if ("runId" in input.command) await refreshRunFleetProjection(input.command.runId);
   return completeAutomationMutation({
     ...mutationIdentity,
     requestHash: mutation.requestHash,
@@ -1036,142 +1028,6 @@ async function cancelIneligibleIssueRuns(repoFullName: string, issueNumber: numb
       }
     });
   }
-}
-
-export async function upsertFleetProjectProjection(repoFullName: string, issueNumber: number) {
-  // 모든 eligible issue는 앱별 ID가 아닌 조직 단일 Seorilabs Fleet Project resolver를 공유한다.
-  const issue = await prisma.issueMirror.findUnique({
-    where: { repoFullName_number: { repoFullName, number: issueNumber } },
-    include: {
-      app: {
-        select: {
-          id: true,
-          slug: true,
-          currentStage: true,
-          status: true,
-          repoId: true,
-          repoFullName: true,
-        },
-      },
-    },
-  });
-  if (!issue?.app) return null;
-  const source = await resolveFleetProjectSource(issue.app);
-  if (source.kind === "INELIGIBLE") {
-    await prisma.fleetProjectProjection.updateMany({
-      where: { issueNodeId: issue.nodeId, status: { not: "SUPERSEDED" } },
-      data: { status: "SUPERSEDED", lastError: source.reason },
-    });
-    return null;
-  }
-  const run = await prisma.agentRun.findFirst({
-    where: { workKey: issueWorkKey(repoFullName, issueNumber) },
-    orderBy: { updatedAt: "desc" },
-    select: {
-      status: true,
-      readbackRequestedAt: true,
-      occurrence: { select: { definition: { select: { agentKind: true } } } },
-    },
-  });
-  const labels = Array.isArray(issue.labels)
-    ? issue.labels.filter((label): label is string => typeof label === "string")
-    : [];
-  const desired = fleetProjectFields({
-    appSlug: issue.app.slug,
-    lifecycle: issue.app.currentStage,
-    priority: issue.priority,
-    labels,
-    agentKind: run?.occurrence.definition.agentKind,
-    runStatus: run?.readbackRequestedAt ? "READBACK_REQUIRED" : run?.status,
-    issueState: issue.state,
-  });
-  const desiredHash = projectionHash(desired);
-  const projectNodeId = source.kind === "CURRENT"
-    ? source.projectNodeId
-    : FLEET_PROJECT_UNCONFIGURED_ID;
-  const bindingRevision = source.kind === "CURRENT" ? source.bindingRevision : null;
-  const bindingError = source.kind === "CURRENT" ? null : source.reason;
-  const status = source.kind === "CURRENT"
-    ? "PENDING"
-    : source.kind === "READBACK_REQUIRED"
-      ? "READBACK_REQUIRED"
-      : "NEEDS_INPUT";
-  const existing = await prisma.fleetProjectProjection.findUnique({
-    where: { projectNodeId_issueNodeId: { projectNodeId, issueNodeId: issue.nodeId } },
-  });
-  const update = bindingError
-    ? {
-      repoFullName,
-      issueNumber,
-      bindingRevision,
-      desired,
-      desiredHash,
-      status,
-      lastError: bindingError,
-    }
-    : existing?.desiredHash === desiredHash
-      ? {
-        repoFullName,
-        issueNumber,
-        bindingRevision,
-        ...(["NEEDS_INPUT", "READBACK_REQUIRED", "SUPERSEDED"].includes(existing.status)
-          ? { status: "PENDING", lastError: null }
-          : {}),
-      }
-      : {
-        bindingRevision,
-        desired,
-        desiredHash,
-        status,
-        observed: Prisma.DbNull,
-        lastError: null,
-        appliedAt: null,
-      };
-  const where = { projectNodeId_issueNodeId: { projectNodeId, issueNodeId: issue.nodeId } };
-  let projection: FleetProjectProjection;
-  try {
-    projection = await prisma.fleetProjectProjection.upsert({
-      where,
-      create: {
-        appId: issue.app.id,
-        projectNodeId,
-        bindingRevision,
-        issueNodeId: issue.nodeId,
-        repoFullName,
-        issueNumber,
-        desired,
-        desiredHash,
-        status,
-        lastError: bindingError,
-      },
-      update,
-    });
-  } catch (error) {
-    if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2002") throw error;
-    // MySQL의 emulated upsert는 동시 최초 생성에서 unique race가 날 수 있다.
-    // 이미 만들어진 동일 projection을 같은 desired state로 수렴시킨다.
-    projection = await prisma.fleetProjectProjection.update({ where, data: update });
-  }
-  await prisma.fleetProjectProjection.updateMany({
-    where: {
-      issueNodeId: issue.nodeId,
-      id: { not: projection.id },
-      status: { not: "SUPERSEDED" },
-    },
-    data: {
-      status: "SUPERSEDED",
-      lastError: "조직 Fleet Project binding revision과 일치하는 projection으로 대체되었습니다.",
-    },
-  });
-  return projection;
-}
-
-export async function refreshRunFleetProjection(runId: string): Promise<void> {
-  const run = await prisma.agentRun.findUnique({
-    where: { id: runId },
-    select: { repoFullName: true, issueNumber: true },
-  });
-  if (run?.issueNumber) await upsertFleetProjectProjection(run.repoFullName, run.issueNumber);
 }
 
 async function processIngressEvent(event: {
@@ -1272,7 +1128,6 @@ async function processIngressEvent(event: {
   ) {
     throw new Error("issue mirror did not converge to inbox observation");
   }
-  await upsertFleetProjectProjection(event.repoFullName, event.issueNumber);
   const eligible = eligibleForAutopilot({
     issueNumber: issue.number,
     issueState: issue.state,
@@ -1280,7 +1135,6 @@ async function processIngressEvent(event: {
   });
   if (!eligible) {
     await cancelIneligibleIssueRuns(event.repoFullName, event.issueNumber, now);
-    await upsertFleetProjectProjection(event.repoFullName, event.issueNumber);
     return;
   }
   if (!ISSUE_TRIGGER_ACTIONS.has(event.action ?? "")) return;
@@ -1305,7 +1159,6 @@ async function processIngressEvent(event: {
       issueNumber: event.issueNumber,
     });
   }
-  await upsertFleetProjectProjection(event.repoFullName, event.issueNumber);
 }
 
 export async function drainAutomationIngress(input: {
@@ -1453,8 +1306,6 @@ export async function scheduleDueAutomations(input: { now?: Date; perDefinitionL
         triggerKey: slot.toISOString(),
         scheduledFor: slot,
       });
-      const runId = result.occurrence.runs[0]?.id;
-      if (runId) await refreshRunFleetProjection(runId);
       if (result.duplicate) duplicate += 1;
       else created += 1;
     }

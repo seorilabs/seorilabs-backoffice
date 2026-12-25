@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "level": "L3",
+  "baseline": "8600d76fca79e0d0c9428a70dc0b874ee48291c7",
+  "changedFeatures": [
+    "fleet-automation-project-and-agent-queue",
+    "automation-monitoring",
+    "portfolio-and-app-workspace",
+    "app-operation-tools-and-history",
+    "github-webhook-reconcile-and-registry-sync",
+    "github-mutation-adapter-and-recovery",
+    "metric-collection-ledger-and-backfill",
+    "metric-report-highlights-finance-liveops",
+    "insight-signals-budget-and-worker",
+    "operations-batch-reporting",
+    "backoffice-production-deploy"
+  ],
+  "environments": ["dev"],
+  "redesign": false,
+  "foundationRerun": false,
+  "floorOverrides": [],
+  "release": { "markets": ["service"], "until": "public" }
+}

@@ -1,7 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { getInstallationOctokit } from "@/lib/github/app";
 import { retryPrismaConflict } from "@/lib/prisma-conflict";
-import { upsertFleetProjectProjection } from "@/lib/control-plane/automation-service";
 import type {
   IssueState,
   PrState,
@@ -166,7 +165,6 @@ export async function upsertIssue(
     update: data,
     });
   }));
-  await upsertFleetProjectProjection(repoFullName, gh.number);
 }
 
 // ── Pull Request ──────────────────────────────────────────────────────────────

@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { settleAgentRun } from "@/lib/control-plane/agent-queue";
-import { refreshRunFleetProjection } from "@/lib/control-plane/automation-service";
 import { agentReadbackRequiredSchema } from "@/lib/control-plane/contracts";
 import { controlPlaneErrorResponse } from "@/lib/control-plane/http";
 import { authenticateInternalRequest, requireIdempotencyKey } from "@/lib/control-plane/security";
@@ -23,7 +22,6 @@ export async function POST(request: NextRequest) {
       outcome: "unknown",
       idempotencyKey,
     });
-    await refreshRunFleetProjection(result.runId);
     return NextResponse.json({ ok: true, ...result });
   } catch (error) {
     return controlPlaneErrorResponse(error);

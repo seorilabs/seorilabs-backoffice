@@ -97,39 +97,3 @@ export function definitionKey(input: {
   return `${input.template}:${input.agentKind.toLowerCase()}:${input.cadence.toLowerCase()}:${suffix}`;
 }
 
-export interface ProjectFieldSource {
-  [key: string]: string | null;
-  priority: string | null;
-  app: string;
-  kind: string;
-  lifecycle: string;
-  agent: string;
-  approval: string;
-  outcome: string;
-}
-
-/** GitHub Project의 표시값만 만든다. 이 결과는 claim eligibility에 사용하지 않는다. */
-export function fleetProjectFields(input: {
-  appSlug: string;
-  lifecycle: string;
-  priority: string | null;
-  labels: readonly string[];
-  agentKind?: string | null;
-  runStatus?: string | null;
-  issueState: string;
-}): ProjectFieldSource {
-  const labels = input.labels.map((label) => label.toLowerCase());
-  const kind = input.labels.find((label) => /^kind:/i.test(label))?.slice("kind:".length)
-    ?? (labels.includes("platform-contract") ? "platform-contract" : labels.includes("platform") ? "platform" : "app");
-  const approval = input.labels.find((label) => /^approval:/i.test(label))?.slice("approval:".length)
-    ?? "NONE";
-  return {
-    priority: input.priority,
-    app: input.appSlug,
-    kind,
-    lifecycle: input.lifecycle,
-    agent: input.agentKind ?? "UNASSIGNED",
-    approval,
-    outcome: input.runStatus ?? input.issueState,
-  };
-}

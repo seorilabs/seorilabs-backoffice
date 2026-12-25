@@ -60,8 +60,7 @@ model App {
   opsManifest      Json?
   opsManifestError String?   @db.Text
 
-  // Legacy per-app ProjectV2 cache. P6 이후 projector는 이 값을 읽지 않고
-  // 조직 단일 FleetProjectBinding만 참조한다. P7 cleanup 전까지 호환용으로 보존한다.
+  // Legacy per-app ProjectV2 cache. 읽는 코드가 없으며 P7 cleanup 때 지운다.
   projectV2Id String?
 
   owners                   AppOwner[]
@@ -2571,9 +2570,8 @@ enum FleetProjectBindingStatus {
   IDENTITY_MISMATCH
 }
 
-// 조직 전체가 공유하는 단 하나의 GitHub ProjectV2 desired-state binding.
-// 앱별 project ID를 복제하지 않고 공개 owner/number/title/node identity와
-// GitHub App organization_projects permission readback만 보존한다.
+// GitHub ProjectV2 동기화의 연결 설정. 동기화는 2026-12-25에 끝냈고 읽거나 쓰는 코드가 없다.
+// 표는 별도 contract migration에서 지운다.
 model FleetProjectBinding {
   id                    String                    @id @db.VarChar(64)
   organizationLogin     String                    @db.VarChar(39)
@@ -2601,8 +2599,7 @@ model FleetProjectBinding {
   @@map("fleet_project_binding")
 }
 
-// GitHub Project는 포트폴리오 projection일 뿐 실행 claim의 입력이 아니다.
-// desired/observed를 따로 보존해 permission 부재나 drift를 UI에서 fail-closed로 보인다.
+// GitHub ProjectV2 동기화의 기록. FleetProjectBinding과 함께 별도 contract migration에서 지운다.
 model FleetProjectProjection {
   id              String    @id @default(cuid())
   appId           String?

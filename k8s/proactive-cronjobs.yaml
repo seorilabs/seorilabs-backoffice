@@ -43,49 +43,6 @@ spec:
                 capabilities:
                   drop: ["ALL"]
 ---
-apiVersion: batch/v1
-kind: CronJob
-metadata:
-  name: backoffice-weekly-liveops
-  namespace: platform
-  labels:
-    app.kubernetes.io/name: backoffice
-spec:
-  schedule: "0 0 * * 1" # 매주 월 00:00 UTC = 월 09:00 KST
-  concurrencyPolicy: Forbid
-  successfulJobsHistoryLimit: 2
-  failedJobsHistoryLimit: 3
-  jobTemplate:
-    spec:
-      backoffLimit: 2
-      activeDeadlineSeconds: 120
-      template:
-        spec:
-          restartPolicy: OnFailure
-          containers:
-            - name: trigger
-              image: curlimages/curl:8.11.1
-              command:
-                - sh
-                - -c
-                - >-
-                  curl -fsS --max-time 90 -XPOST
-                  -H "x-admin-token: $ADMIN_TOKEN"
-                  http://backoffice.platform.svc.cluster.local/api/admin/liveops-review
-              env:
-                - name: ADMIN_TOKEN
-                  valueFrom:
-                    secretKeyRef:
-                      name: backoffice-secrets
-                      key: INTERNAL_ADMIN_TOKEN
-              securityContext:
-                runAsUser: 10001
-                runAsGroup: 10001
-                allowPrivilegeEscalation: false
-                readOnlyRootFilesystem: true
-                capabilities:
-                  drop: ["ALL"]
----
 # GA4 지표 수집 — BigQuery 를 쿼리해 AppMetricDaily 스냅샷 upsert.
 apiVersion: batch/v1
 kind: CronJob
@@ -180,101 +137,13 @@ spec:
                 capabilities:
                   drop: ["ALL"]
 ---
-# Godot 버전 감지 — 최신 stable 이 pin(GODOT_PINNED_VERSION)보다 높으면 Discord 알림.
-# 코드/설정 bump 는 하지 않음(감지+알림 전용). global-versions.yaml 미러링.
-apiVersion: batch/v1
-kind: CronJob
-metadata:
-  name: backoffice-godot-version-check
-  namespace: platform
-  labels:
-    app.kubernetes.io/name: backoffice
-spec:
-  schedule: "0 1 * * 1" # 매주 월 01:00 UTC = 월 10:00 KST
-  concurrencyPolicy: Forbid
-  successfulJobsHistoryLimit: 2
-  failedJobsHistoryLimit: 3
-  jobTemplate:
-    spec:
-      backoffLimit: 2
-      activeDeadlineSeconds: 120
-      template:
-        spec:
-          restartPolicy: OnFailure
-          containers:
-            - name: trigger
-              image: curlimages/curl:8.11.1
-              command:
-                - sh
-                - -c
-                - >-
-                  curl -fsS --max-time 90 -XPOST
-                  -H "x-admin-token: $ADMIN_TOKEN"
-                  http://backoffice.platform.svc.cluster.local/api/admin/godot-version-check
-              env:
-                - name: ADMIN_TOKEN
-                  valueFrom:
-                    secretKeyRef:
-                      name: backoffice-secrets
-                      key: INTERNAL_ADMIN_TOKEN
-              securityContext:
-                runAsUser: 10001
-                runAsGroup: 10001
-                allowPrivilegeEscalation: false
-                readOnlyRootFilesystem: true
-                capabilities:
-                  drop: ["ALL"]
 # 컨텐츠 세부 지표 수집(스펙 구동, 모든 게임 통합)은 별도 매니페스트
 # k8s/app-content-analytics-cronjob.yaml(backoffice-app-content-analytics-collect,
 # /api/admin/analytics/app-content-collect)에서 담당한다. 게임별 bespoke 수집 CronJob
 # (구 backoffice-content-metrics-collect → /content-collect)은 통합으로 제거됨.
----
-# 당일 확정 운영 이벤트 + Platform 활성 현황 잠정 요약.
-apiVersion: batch/v1
-kind: CronJob
-metadata:
-  name: backoffice-operations-report
-  namespace: platform
-  labels:
-    app.kubernetes.io/name: backoffice
-spec:
-  schedule: "30 13 * * *" # 매일 13:30 UTC = 22:30 KST
-  concurrencyPolicy: Forbid
-  successfulJobsHistoryLimit: 2
-  failedJobsHistoryLimit: 3
-  jobTemplate:
-    spec:
-      backoffLimit: 2
-      activeDeadlineSeconds: 180
-      template:
-        spec:
-          restartPolicy: OnFailure
-          containers:
-            - name: trigger
-              image: curlimages/curl:8.11.1
-              command:
-                - sh
-                - -c
-                - >-
-                  curl -fsS --max-time 150 -XPOST
-                  -H "x-admin-token: $ADMIN_TOKEN"
-                  http://backoffice.platform.svc.cluster.local/api/admin/analytics/operations-report
-              env:
-                - name: ADMIN_TOKEN
-                  valueFrom:
-                    secretKeyRef:
-                      name: backoffice-secrets
-                      key: INTERNAL_ADMIN_TOKEN
-              securityContext:
-                runAsUser: 10001
-                runAsGroup: 10001
-                allowPrivilegeEscalation: false
-                readOnlyRootFilesystem: true
-                capabilities:
-                  drop: ["ALL"]
----
+
 # 수익 보고(앱 판매·책 판매·인앱결제·광고)와 인프라 비용 보고를 #app-ops 에 차례로 남긴다.
-# 08:00 스토어·KDP, 08:30 앱인토스 수집 뒤에 실행한다. 결정적 수치라 LLM 을 쓰지 않는다.
+# 08:00 스토어·KDP 수집 뒤에 실행한다. 결정적 수치라 LLM 을 쓰지 않는다.
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -449,56 +318,6 @@ spec:
                   valueFrom:
                     fieldRef:
                       fieldPath: metadata.labels['batch.kubernetes.io/controller-uid']
-                - name: ADMIN_TOKEN
-                  valueFrom:
-                    secretKeyRef:
-                      name: backoffice-secrets
-                      key: INTERNAL_ADMIN_TOKEN
-              securityContext:
-                runAsUser: 10001
-                runAsGroup: 10001
-                allowPrivilegeEscalation: false
-                readOnlyRootFilesystem: true
-                capabilities:
-                  drop: ["ALL"]
----
-# GA4 export 착지 시각 실측. 지표는 수집하지 않고, 아직 착지하지 않은 칸이 남은 앱에만
-# INFORMATION_SCHEMA 를 물어 landedAt 을 남긴다. 착지한 뒤에는 그 앱에 쿼리가 발생하지
-# 않으므로 하루 지나면 비용이 스스로 0 에 수렴한다.
-#
-# 발행 시각을 근거로 정하기 위한 장치다. 지금은 D-1 이 언제쯤 다 오는지 아무도 모른다 —
-# 실측상 전체 DAU 의 66% 를 차지하는 앱이 29일 중 26일 아침 수집을 놓쳤는데, 그중 저녁에
-# 관측된 날은 이틀뿐이었다. 분포가 쌓이면 이 cron 의 간격도 다시 정한다.
-apiVersion: batch/v1
-kind: CronJob
-metadata:
-  name: backoffice-metric-landing-probe
-  namespace: platform
-  labels:
-    app.kubernetes.io/name: backoffice
-spec:
-  schedule: "10 */2 * * *" # 2시간 간격. 정각은 다른 수집 cron 과 겹치므로 10분 비켜 둔다.
-  concurrencyPolicy: Forbid
-  successfulJobsHistoryLimit: 2
-  failedJobsHistoryLimit: 3
-  jobTemplate:
-    spec:
-      backoffLimit: 2
-      activeDeadlineSeconds: 330
-      template:
-        spec:
-          restartPolicy: OnFailure
-          containers:
-            - name: trigger
-              image: curlimages/curl:8.11.1
-              command:
-                - sh
-                - -c
-                - >-
-                  curl -fsS --max-time 300 -XPOST
-                  -H "x-admin-token: $ADMIN_TOKEN"
-                  http://backoffice.platform.svc.cluster.local/api/admin/analytics/landing-probe
-              env:
                 - name: ADMIN_TOKEN
                   valueFrom:
                     secretKeyRef:

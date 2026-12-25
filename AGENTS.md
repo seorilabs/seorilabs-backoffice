@@ -12,7 +12,7 @@
 | stack·package·bundle·build target 등 자동 탐지 사실 | exact source SHA에 결합된 `DiscoveryObservation`. 발견이 모호하면 `needs_input`이며 운영자의 설정을 추측해 덮어쓰지 않는다. |
 | 마켓·정책·자산·운영 desired state | Backoffice의 불변 `ConfigRevision`과 해당 중앙 모델. 사람 UI와 승인된 AI API가 동일 validator·service를 사용한다. |
 | 마켓·클라우드의 실제 상태 | 공식 provider readback에 근거한 `ProviderObservation`. 설정값이나 workflow 성공만으로 실제 배포·공개 상태를 만들지 않는다. |
-| 작업과 실행 | 대상 저장소 Issue가 작업 정본, 조직 Project는 집계 화면, Backoffice의 occurrence/run/lease/event가 실행 대기열 정본이다. Project field 변경을 claim으로 사용하지 않는다. |
+| 작업과 실행 | 대상 저장소 Issue가 작업 정본, Backoffice의 occurrence/run/lease/event가 실행 대기열 정본이다. 조직 Project와는 동기화하지 않으며 Project field를 claim으로 사용하지 않는다. |
 
 - 중앙 설정 변경은 `src/lib/control-plane/`의 기존 서비스와 `/api/control-plane/` API 또는 같은 서비스를 호출하는 서버 액션을 사용한다. GitHub 변경을 선행 조건으로 만들지 않으며, SQL·직접 Prisma 호출로 validator, 앱 범위 RBAC, optimistic concurrency, idempotency, append-only audit를 우회하지 않는다. 상세 계약은 [FLEET_CONTROL_PLANE.md](docs/FLEET_CONTROL_PLANE.md)를 따른다.
 - `ConfigRevision` payload는 수정하지 않고 새 revision을 만든다. `DRAFT → ACTIVE → SUPERSEDED`와 source SHA·설정 revision을 고정한 release candidate를 유지한다. AI의 비민감 설정 생성·활성화는 현행 정책 범위 안에서만 허용하며 법적 선언, 계정 소유권, 결제·세금, 심사 제출·공개 배포 승인은 사람 전용이다.

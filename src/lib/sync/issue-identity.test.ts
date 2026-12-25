@@ -31,7 +31,7 @@ function harness() {
     prisma: { ...db, $transaction: async (fn: (value: typeof db) => unknown) => fn(db) },
     resolveAppId: async () => "app1", normalizeLabels, priorityFromLabels, isAutopilot, hasEvidence, isBlocked,
     BO_MARKER: /<!--\s*bo:req=([0-9a-fA-F-]+)\s*-->/,
-    upsertFleetProjectProjection: async () => {}, retryPrismaConflict,
+    retryPrismaConflict,
     getInstallationOctokit: async () => ({ rest: { issues: { get: async () => { reads++; if (failRead) throw new Error("HTTP 403"); return { data: current }; } } } }),
   };
   const upsert = new Function(...Object.keys(ports), `${compiled}; return upsertIssue;`)(...Object.values(ports));

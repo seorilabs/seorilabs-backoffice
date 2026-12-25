@@ -1006,40 +1006,6 @@ export default async function FleetOperationsPage({ params }: { params: Promise<
       </WorkspaceSection>
 
       <WorkspaceSection
-        title="GitHub 작업 보드 동기화"
-        description="우선순위, 앱, 작업 유형, 진행 단계, 담당 도구, 승인, 결과를 GitHub 작업 보드에 동기화합니다. 보드 표시를 바꾸는 것만으로 작업이 실행되지는 않습니다."
-      >
-        <Panel>
-          <div className="space-y-2">
-            {fleet.fleetProjectProjections.map((projection) => (
-              <details key={projection.id} className="rounded border border-neutral-200 px-3 py-2">
-                <summary className="cursor-pointer text-sm font-medium text-neutral-800">
-                  #{projection.issueNumber} <Status value={projection.status} />
-                  <span className="ml-2 text-xs font-normal text-neutral-400">
-                    {dateTime(projection.updatedAt)}
-                  </span>
-                </summary>
-                <div className="mt-2 grid gap-2 lg:grid-cols-2">
-                  <pre className="overflow-auto rounded bg-neutral-950 p-3 text-[11px] text-neutral-100">
-                    {jsonText(projection.desired)}
-                  </pre>
-                  <pre className="overflow-auto rounded bg-neutral-100 p-3 text-[11px] text-neutral-700">
-                    {jsonText(projection.observed ?? { status: "readback pending" })}
-                  </pre>
-                </div>
-                {projection.lastError && (
-                  <p className="mt-2 text-xs text-red-700">{projection.lastError}</p>
-                )}
-              </details>
-            ))}
-            {fleet.fleetProjectProjections.length === 0 && (
-              <Empty>작업 보드 동기화 기록이 없습니다.</Empty>
-            )}
-          </div>
-        </Panel>
-      </WorkspaceSection>
-
-      <WorkspaceSection
         title="직접 로그인 필요"
         description="어느 계정에 어떤 확인이 필요한지만 기록합니다. 비밀번호, 일회용 인증 코드, 로그인 정보, 복구 코드는 이 화면에서 입력하거나 조회하지 않습니다."
       >

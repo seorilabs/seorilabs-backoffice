@@ -44,8 +44,6 @@ MIGRATION_FIXTURE_ACK=LOCAL_SCHEMA_ONLY \
 MIGRATION_FIXTURE_ACK=LOCAL_SCHEMA_ONLY \
   pnpm tsx scripts/test-fleet-agent-automation.ts
 MIGRATION_FIXTURE_ACK=LOCAL_SCHEMA_ONLY \
-  pnpm test:p6-project-binding
-MIGRATION_FIXTURE_ACK=LOCAL_SCHEMA_ONLY \
   pnpm tsx scripts/test-fleet-standard-label-transport.ts
 MIGRATION_FIXTURE_ACK=LOCAL_SCHEMA_ONLY \
   pnpm tsx scripts/test-auth-broker-recovery-history-query.ts
