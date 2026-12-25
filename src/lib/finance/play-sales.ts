@@ -74,6 +74,11 @@ export interface PlaySalesPorts {
   save(run: PlaySalesRun): Promise<unknown>;
 }
 
+/** 저장소 자체가 없을 때도 404라서 문구로 가른다. 계정 번호가 틀리면 판매가 조용히 빠진다. */
+export function isMissingSalesFile(error: unknown): boolean {
+  return (error as { code?: unknown }).code === 404 && !/bucket does not exist/i.test(error instanceof Error ? error.message : "");
+}
+
 async function readSalesFile(account: string, month: string) {
   const json = env.googlePlayServiceAccountJson();
   if (!json) throw new Error("PLAY_SALES_PERMISSION_REQUIRED");
@@ -82,7 +87,7 @@ async function readSalesFile(account: string, month: string) {
   const path = `sales/salesreport_${month.replace("-", "")}.zip`;
   let metadata;
   try { [metadata] = await bucket.file(path).getMetadata(); }
-  catch (error) { if ((error as { code?: number }).code === 404) return null; throw error; }
+  catch (error) { if (isMissingSalesFile(error)) return null; throw (error as { code?: unknown }).code === 404 ? new Error("PLAY_SALES_BUCKET_NOT_FOUND") : error; }
   if (!metadata.generation || !metadata.updated || Number(metadata.size) > MAX_BYTES) throw new Error("PLAY_SALES_ARCHIVE_INVALID");
   // 읽는 사이 파일이 바뀌어도 확인한 세대만 받는다.
   const [bytes] = await bucket.file(path, { generation: metadata.generation }).download({ validation: "crc32c" });

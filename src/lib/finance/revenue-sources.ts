@@ -83,12 +83,15 @@ export async function readRevenue(day: string, now: Date, db: Prisma.Transaction
   const appleRuns = await db.sourceCollectionRun.findMany({ where: { source: "apple-analytics", startedAt: { gte: fresh, lte: now }, status: { not: "running" } }, orderBy: { startedAt: "desc" }, select: { appId: true, target: true, status: true, dataThrough: true } });
   const apple = [...new Map([...appleRuns].reverse().map((run) => [`${run.appId}:${run.target}`, run])).values()];
 
-  let playFailed = false, playUpdated: string | null = null;
+  let playFailed = false, playDenied = 0, playMissing = 0, playUpdated: string | null = null;
   for (const { latest, ok, coverage } of await latestPlaySales(now, db)) {
-    if (!ok || !latest || latest.startedAt < fresh) playFailed = true;
+    const recent = latest !== null && latest.startedAt >= fresh;
+    if (recent && latest.status === "needs_input") playDenied++;
+    else if (!ok || !recent) playFailed = true;
     if (!coverage) continue;
     cells.push(...playSaleCells(coverage.sales, packages));
     const updated = coverage.files.find((file) => file.month === month)?.updatedAt?.slice(0, 10);
+    if (ok && recent && !updated) playMissing++;
     if (updated && (!playUpdated || updated > playUpdated)) playUpdated = updated;
   }
 
@@ -102,7 +105,7 @@ export async function readRevenue(day: string, now: Date, db: Prisma.Transaction
     basis: {
       appStore: { through: apple.reduce<string | null>((latest, run) => { const value = run.dataThrough ? dbDay(run.dataThrough) : null; return value && (!latest || value > latest) ? value : latest; }, null),
         failed: apple.filter((run) => ["failed", "needs_input"].includes(run.status)).length, waiting: apple.filter((run) => run.status === "not_landed").length, unclassified },
-      play: { failed: playFailed, updatedDay: playUpdated },
+      play: { failed: playFailed, denied: playDenied, missing: playMissing, updatedDay: playUpdated },
       kdp: { failed: !["observed", "empty"].includes(currentBook.state), through: bookEnd && bookEnd > through ? through : bookEnd },
     },
   };
