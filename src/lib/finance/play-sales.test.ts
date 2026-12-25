@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { strToU8, zipSync } from "fflate";
-import { collectPlaySales, parsePlaySalesArchive, type PlaySalesPorts } from "./play-sales";
+import { collectPlaySales, isMissingSalesFile, parsePlaySalesArchive, type PlaySalesPorts } from "./play-sales";
 
 const header = "Order Number,Order Charged Date,Order Charged Timestamp,Financial Status,Device Model,Product Title,Package ID,Product Type,SKU ID,Currency of Sale,Item Price,Taxes Collected,Charged Amount,City of Buyer,State of Buyer,Postal Code of Buyer,Country of Buyer,Sales Channel";
 interface Order { status?: string; type?: string; sku?: string; currency?: string; amount?: string; day?: string; pkg?: string; title?: string }
@@ -70,4 +70,12 @@ test("한 계정의 실패는 다른 계정을 막지 않고 반쪽 자료를 �
   const result = await collectPlaySales(now, ["1", "2", "3"], p.value);
   assert.deepEqual(result.map((row) => [row.status, row.errorCode]), [["needs_input", "PLAY_SALES_PERMISSION_REQUIRED"], ["failed", "PLAY_SALES_PRODUCT_TYPE_UNKNOWN"], ["observed", null]]);
   assert.equal(p.saved[0].coverage, undefined);
+});
+
+test("저장소가 없거나 볼 수 없는 것을 판매 파일이 없는 것으로 보지 않는다", () => {
+  const error = (code: number, message: string) => Object.assign(new Error(message), { code });
+  assert.equal(isMissingSalesFile(error(404, "No such object: pubsite_prod_1/sales/salesreport_202612.zip")), true);
+  assert.equal(isMissingSalesFile(error(404, "The specified bucket does not exist.")), false);
+  assert.equal(isMissingSalesFile(error(404, "Not Found")), false, "모르는 응답은 파일 없음으로 추정하지 않는다");
+  assert.equal(isMissingSalesFile(error(403, "does not have storage.objects.get access")), false);
 });
