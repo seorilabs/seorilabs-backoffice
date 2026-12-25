@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 
 import {
@@ -48,8 +48,10 @@ import {
   platformBlockingEnqueueRecoveryPlan,
   platformBlockingRecoveryView,
   platformRecoveryRetryRequest,
+  platformReferenceToActivate,
   removePlatformRecoveryReference,
   savePlatformRecoveryReference,
+  unsettledBlockingReferences,
   type PlatformBlockingReference,
   type PlatformBlockingRecoveryView,
   type PlatformRecoveryReference,
@@ -203,6 +205,11 @@ export function PlatformIapManagement({
     [activateBlockingRecoveryView],
   );
 
+  /** 이 화면에서 끝을 확인한 요청 ID. */
+  const settledRequestIds = useRef(new Set<string>());
+  /** 이 화면이 보냈거나 상태를 직접 확인한 요청 ID. */
+  const trackedRequestIds = useRef(new Set<string>());
+
   /**
    * 확정된 요청 하나만 지우고 다른 탭의 복구 참조는 다음 작업으로 넘긴다.
    * undefined는 브라우저 저장소 오류라 새 ID를 열면 안 된다는 뜻이다.
@@ -210,6 +217,7 @@ export function PlatformIapManagement({
   function clearRecoveryReference(
     requestId: string,
   ): PlatformRecoveryReference | null | undefined {
+    settledRequestIds.current.add(requestId);
     try {
       removePlatformRecoveryReference(window.localStorage, requestId);
       const next = listPlatformRecoveryReferences(window.localStorage)[0] ?? null;
@@ -230,22 +238,30 @@ export function PlatformIapManagement({
 
   useEffect(() => {
     let localReferences: PlatformRecoveryReference[] = [];
+    const blockingReferences = unsettledBlockingReferences(
+      initialBlockingReferences,
+      settledRequestIds.current,
+    );
     try {
       migrateLegacyPlatformRecoveryReference(window.localStorage);
       localReferences = listPlatformRecoveryReferences(window.localStorage);
       // 다른 브라우저에서 시작한 server blocker도 비민감 참조만 로컬 복구
       // 목록에 합쳐, 현재 blocker가 끝난 뒤 남은 참조를 순서대로 처리한다.
-      for (const reference of initialBlockingReferences) {
+      for (const reference of blockingReferences) {
         savePlatformRecoveryReference(window.localStorage, reference);
       }
     } catch {
       // 저장소 접근 자체가 차단된 브라우저는 enqueue 직전 검사에서 fail-close한다.
     }
-    const serverReference = initialBlockingReferences[0];
-    if (serverReference) {
-      activateBlockingReference(serverReference);
-    } else if (localReferences[0]) {
-      activateRecoveryReference(localReferences[0]);
+    const next = platformReferenceToActivate(
+      blockingReferences,
+      localReferences,
+      trackedRequestIds.current,
+    );
+    if (next && "blocking" in next) {
+      activateBlockingReference(next.blocking);
+    } else if (next) {
+      activateRecoveryReference(next.local);
     }
     setRecoveryLoaded(true);
   }, [
@@ -445,6 +461,29 @@ export function PlatformIapManagement({
     });
   }
 
+  /** 환불 패널이 끝을 확인한 결정을 이 화면의 진행 상태에서도 끝낸다. */
+  function settleRefundReview({ requestId, succeeded, summary }: { requestId: string; succeeded: boolean; summary: string }) {
+    const nextRecovery = clearRecoveryReference(requestId);
+    setWriteOperation({
+      state: succeeded ? "success" : "error",
+      actionLabel: operationLabel("platform.iap.decide-refund-review"),
+      summary,
+      requestId,
+    });
+    if (nextRecovery) {
+      activateRecoveryReference(
+        nextRecovery,
+        `${summary} 다른 탭에 남은 결과 미확인 request ID를 이어서 확인해야 합니다.`,
+      );
+    }
+  }
+
+  /** 환불 패널이 결과를 확인하지 못한 결정을 이 화면의 복구 절차로 넘겨받는다. */
+  function takeOverRefundReview(reference: PlatformRecoveryReference) {
+    trackedRequestIds.current.add(reference.requestId);
+    activateRecoveryReference(reference);
+  }
+
   async function pollWrite(
     app: string,
     requestId: string,
@@ -452,6 +491,7 @@ export function PlatformIapManagement({
     submittedPlatformUserId: string,
     pollCount = STATUS_POLL_COUNT,
   ): Promise<void> {
+    trackedRequestIds.current.add(requestId);
     let found = false;
     for (let attempt = 0; attempt < pollCount; attempt += 1) {
       if (attempt > 0) await delay(STATUS_POLL_MS);
@@ -946,6 +986,7 @@ export function PlatformIapManagement({
         });
         return;
       }
+      trackedRequestIds.current.add(requestId);
       setServerRowConfirmedMissing(false);
       setRetryRequest(recoveryRequest);
       setWriteOperation({
@@ -1193,6 +1234,10 @@ export function PlatformIapManagement({
           failedCount={snapshot.health.failedRefundReviewCount}
           writeAccessError={writeAccessError}
           onBusyChange={setRefundReviewBusy}
+          onSettled={settleRefundReview}
+          onBlocked={activateBlockingReference}
+          onUnresolved={takeOverRefundReview}
+          recoveryPending={retryRequest !== null}
         />
       )}
 

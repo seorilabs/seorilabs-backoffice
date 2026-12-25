@@ -273,7 +273,7 @@ export function ReleaseControls({
               <button onClick={doSubmitAppStore} disabled={pending} className={btn} title="App Store 심사에 제출(되돌리기 어려움)">
                 🚀 심사 제출
               </button>
-              {!hasNotesForTag && (
+              {!hasNotesForTag && !markets.includes("PLAY") && (
                 <button onClick={doGenerateNote} disabled={pending} className={btn} title={`${tag} 의 다국어 출시노트가 아직 없습니다. 심사 제출 전에 생성하면 what's new가 채워집니다.`}>
                   📝 출시노트 생성
                 </button>

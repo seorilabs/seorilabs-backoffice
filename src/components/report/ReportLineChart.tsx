@@ -67,7 +67,7 @@ export function ReportLineChart({ title, note, dates, series, format = "count" }
   const y = (v: number) => VIEW_H - PAD_B - (v / max) * (VIEW_H - PAD_T - PAD_B);
 
   return (
-    <div className="viz-root rounded-lg border border-neutral-200 bg-white p-4">
+    <div className="viz-root min-w-0 rounded-lg border border-neutral-200 bg-white p-4">
       <style>{`
         .viz-root {
           --grid: #e5e5e1;
@@ -113,10 +113,12 @@ export function ReportLineChart({ title, note, dates, series, format = "count" }
         </div>
       )}
 
-      <div className="overflow-x-auto">
+      {/* 좁은 화면에서는 가로로 민다. 최신 날짜가 먼저 보이도록 오른쪽 끝에서 시작한다. */}
+      <div className="overflow-x-auto" dir="rtl">
         <svg
           viewBox={`0 0 ${VIEW_W} ${VIEW_H}`}
           className="h-auto w-full min-w-[480px]"
+          style={{ direction: "ltr" }}
           role="img"
           aria-label={`${title} 시계열`}
         >

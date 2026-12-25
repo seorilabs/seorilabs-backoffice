@@ -95,9 +95,10 @@ if [[ "$args" == *"create -f - -o name"* ]]; then
   [ ! -f "$FAKE_KUBECTL_COUNTER" ] || count="$(cat "$FAKE_KUBECTL_COUNTER")"
   count=$((count + 1))
   printf '%s' "$count" > "$FAKE_KUBECTL_COUNTER"
-  prefix="$(printf '%s\n' "$payload" | awk '/generateName:/ { print $2; exit }')"
+  # 파이프로 넘기면 awk가 먼저 끝날 때 printf가 끊겨 pipefail에서 간헐적으로 141로 실패한다.
+  prefix="$(awk '/generateName:/ { print $2; exit }' <<< "$payload")"
   job="${prefix}fake${count}"
-  manifest_image="$(printf '%s\n' "$payload" | awk '/image: registry\.vzyx\.xyz\/seorilabs\/seorilabs-backoffice(@sha256:|:)/ { print $2; exit }')"
+  manifest_image="$(awk '/image: registry\.vzyx\.xyz\/seorilabs\/seorilabs-backoffice(@sha256:|:)/ { print $2; exit }' <<< "$payload")"
   condition="${FAKE_MIGRATION_RESULT:-Complete}"
   [[ "$prefix" != backoffice-scheduler-catchup-* ]] || condition="$FAKE_CATCHUP_RESULT"
   printf '%s|%s|%s|%s\n' "$condition" "$manifest_image" "$job" "$BACKOFFICE_SOURCE_SHA" > "$FAKE_KUBECTL_STATE"
@@ -278,7 +279,7 @@ run_deploy() {
 
 line_of() {
   local pattern="$1"
-  grep -n "$pattern" "$log" | head -n1 | cut -d: -f1
+  grep -n -m1 "$pattern" "$log" | cut -d: -f1
 }
 
 echo "== migration 실패는 workload를 바꾸지 않는다 =="
@@ -335,7 +336,7 @@ manifest_drift() {
     case "$manifest" in
       provider-audit-trigger-verifier.yaml | vault-rag.yaml) continue ;;
     esac
-    printf '%s\n' "$listed" | grep -Fxq "$manifest" || drift="$drift $manifest"
+    grep -Fxq "$manifest" <<<"$listed" || drift="$drift $manifest"
   done
   printf '%s' "${drift# }"
 }
@@ -628,7 +629,7 @@ verifier_code="$(grep -v '^[[:space:]]*#' "$here/deploy-backoffice.sh" \
   | grep -v '^[[:space:]]*echo ' \
   | grep 'provider-audit-trigger-verifier\|provider-audit-trigger-recovery' || true)"
 if [ "$(printf '%s\n' "$verifier_code" | grep -c 'k8s/provider-audit-trigger-verifier.yaml')" -ne 2 ] ||
-   printf '%s\n' "$verifier_code" | grep -qE '(apply|create|render)[[:space:]]'; then
+   grep -qE '(apply|create|render)[[:space:]]' <<<"$verifier_code"; then
   echo "FAIL deploy script가 verifier/recovery manifest를 apply·create 대상에 포함했다" >&2
   printf '%s\n' "$verifier_code" >&2
   exit 1

@@ -14,8 +14,8 @@ export function AdRevenueProbe() {
       try {
         const r = await adRevenueProbe();
         setData(r);
-      } catch (e) {
-        setMsg(e instanceof Error ? e.message : "실패");
+      } catch {
+        setMsg("진단을 마치지 못했습니다. 잠시 후 다시 시도해 주세요.");
       }
     });
   }

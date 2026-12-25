@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   enqueuePlatformOperationAction,
@@ -21,6 +21,8 @@ import {
   listPlatformRecoveryReferences,
   removePlatformRecoveryReference,
   savePlatformRecoveryReference,
+  type PlatformBlockingReference,
+  type PlatformRecoveryReference,
 } from "@/lib/platform/recovery";
 
 import type { PlatformWritableApp } from "./PlatformIapManagement";
@@ -36,6 +38,14 @@ interface Props {
   failedCount?: number;
   writeAccessError?: string | null;
   onBusyChange?: (busy: boolean) => void;
+  /** 결정이 성공이나 실패로 끝났다. 결제 관리 화면도 이 요청을 끝난 것으로 바꿔야 다음 작업을 할 수 있다. */
+  onSettled?: (result: { requestId: string; succeeded: boolean; summary: string }) => void;
+  /** 먼저 끝내야 할 다른 요청이 있어 등록하지 못했다. */
+  onBlocked?: (reference: PlatformBlockingReference) => void;
+  /** 결과를 확인하지 못한 채 끝났다. 결제 관리 화면의 복구 절차로 넘긴다. */
+  onUnresolved?: (reference: PlatformRecoveryReference) => void;
+  /** 결제 관리 화면에 먼저 확인할 요청이 남아 있다. 끝날 때까지 새 결정을 받지 않는다. */
+  recoveryPending?: boolean;
 }
 
 function delay(ms: number): Promise<void> {
@@ -74,6 +84,10 @@ export function PlatformRefundReviewPanel({
   failedCount = 0,
   writeAccessError = null,
   onBusyChange,
+  onSettled,
+  onBlocked,
+  onUnresolved,
+  recoveryPending = false,
 }: Props) {
   const [appSlug, setAppSlug] = useState(apps[0]?.slug ?? "");
   const [reviews, setReviews] = useState<PlatformRefundReview[]>([]);
@@ -98,6 +112,17 @@ export function PlatformRefundReviewPanel({
   const [evidenceConfirmed, setEvidenceConfirmed] = useState(false);
   const [environmentConfirmed, setEnvironmentConfirmed] = useState(false);
   const [confirmation, setConfirmation] = useState("");
+  const handedToRecovery = useRef(false);
+  const wasRecoveryPending = useRef(recoveryPending);
+
+  const resetDecision = useCallback(() => {
+    setPreference("");
+    setSampleProvided("");
+    setReason("");
+    setEvidenceConfirmed(false);
+    setEnvironmentConfirmed(false);
+    setConfirmation("");
+  }, []);
 
   const load = useCallback(async () => {
     if (!appSlug) return;
@@ -131,14 +156,23 @@ export function PlatformRefundReviewPanel({
 
   useEffect(() => {
     setSelected(null);
-    setPreference("");
-    setSampleProvided("");
-    setReason("");
-    setEvidenceConfirmed(false);
-    setEnvironmentConfirmed(false);
-    setConfirmation("");
+    resetDecision();
     setMessage(null);
-  }, [appSlug]);
+  }, [appSlug, resetDecision]);
+
+  // 결제 관리 화면에서 복구가 끝나면 이미 처리된 결정을 다시 보낼 수 있는 모양으로 남기지 않는다.
+  useEffect(() => {
+    const finished = wasRecoveryPending.current && !recoveryPending;
+    wasRecoveryPending.current = recoveryPending;
+    if (!finished) return;
+    if (handedToRecovery.current) {
+      handedToRecovery.current = false;
+      setSelected(null);
+      resetDecision();
+      setMessage("확인이 필요했던 결정의 처리가 끝났습니다. 아래 목록에서 결과를 확인하세요.");
+    }
+    void load();
+  }, [load, recoveryPending, resetDecision]);
 
   const expectedConfirmation = useMemo(() => {
     if (!selected || preference === "") return "";
@@ -149,19 +183,32 @@ export function PlatformRefundReviewPanel({
     });
   }, [appSlug, preference, selected]);
 
+  /** 요청 ID는 보존한 채 결제 관리 화면의 복구 절차로 넘긴다. */
+  function leaveUnresolved(requestId: string, notice: string) {
+    setMessage(notice);
+    handedToRecovery.current = true;
+    onUnresolved?.({
+      requestId,
+      appSlug,
+      operation: "platform.iap.decide-refund-review",
+    });
+  }
+
   async function poll(requestId: string): Promise<void> {
     for (let attempt = 0; attempt < POLL_COUNT; attempt += 1) {
       if (attempt > 0) await delay(POLL_MS);
       const status = await getPlatformOperationStatusAction(appSlug, requestId);
       if (!status.ok) {
-        setMessage(
+        leaveUnresolved(
+          requestId,
           `결과를 확인하지 못했습니다. request ID ${requestId}를 보존했습니다.`,
         );
         return;
       }
       if (!status.found || status.status !== "completed") continue;
       if (status.outcomeUnknown || status.outcomeExpired) {
-        setMessage(
+        leaveUnresolved(
+          requestId,
           `원격 결과가 불명확합니다. 새 ID를 만들지 말고 ${requestId}로 복구하세요.`,
         );
         return;
@@ -169,28 +216,27 @@ export function PlatformRefundReviewPanel({
       try {
         removePlatformRecoveryReference(window.localStorage, requestId);
       } catch {
-        setMessage(
+        leaveUnresolved(
+          requestId,
           `처리는 끝났지만 복구 참조를 지우지 못했습니다. request ID ${requestId} 상태를 다시 확인하세요.`,
         );
         return;
       }
-      if (status.conclusion === "success") {
-        setMessage(status.result?.summary ?? "환불 검토 결정을 확정했습니다.");
+      const succeeded = status.conclusion === "success";
+      const summary = succeeded
+        ? status.result?.summary ?? "환불 검토 결정을 확정했습니다."
+        : status.resultError ?? "환불 검토 결정 실행에 실패했습니다.";
+      setMessage(summary);
+      onSettled?.({ requestId, succeeded, summary });
+      if (succeeded) {
         setSelected(null);
-        setPreference("");
-        setSampleProvided("");
-        setReason("");
-        setEvidenceConfirmed(false);
-        setEnvironmentConfirmed(false);
-        setConfirmation("");
+        resetDecision();
         await load();
-      } else {
-        setMessage(status.resultError ?? "환불 검토 결정 실행에 실패했습니다.");
       }
-      onBusyChange?.(false);
       return;
     }
-    setMessage(
+    leaveUnresolved(
+      requestId,
       `worker 대기 시간이 초과됐습니다. request ID ${requestId}를 보존했습니다.`,
     );
   }
@@ -221,9 +267,9 @@ export function PlatformRefundReviewPanel({
       const existing = listPlatformRecoveryReferences(window.localStorage);
       if (existing.length > 0) {
         setMessage(
-          `먼저 보존된 request ID ${existing[0]?.requestId ?? ""} 상태를 확인하세요.`,
+          `먼저 보존된 request ID ${existing[0].requestId} 상태를 확인하세요.`,
         );
-        onBusyChange?.(false);
+        onUnresolved?.(existing[0]);
         return;
       }
       requestId = crypto.randomUUID();
@@ -253,15 +299,18 @@ export function PlatformRefundReviewPanel({
             window.localStorage,
             result.blockingReference,
           );
-        }
-        const status = await getPlatformOperationStatusAction(appSlug, requestId);
-        if (status.ok && !status.found && !result.blockingReference) {
-          removePlatformRecoveryReference(window.localStorage, requestId);
-          setMessage(result.error ?? "환불 검토 요청을 등록하지 못했습니다.");
-          onBusyChange?.(false);
+          onBlocked?.(result.blockingReference);
+          setMessage(result.error ?? "먼저 끝내야 할 플랫폼 요청이 있어 등록하지 않았습니다.");
           return;
         }
-        setMessage(
+        const status = await getPlatformOperationStatusAction(appSlug, requestId);
+        if (status.ok && !status.found) {
+          removePlatformRecoveryReference(window.localStorage, requestId);
+          setMessage(result.error ?? "환불 검토 요청을 등록하지 못했습니다.");
+          return;
+        }
+        leaveUnresolved(
+          requestId,
           result.error ??
             `등록 결과가 불명확합니다. request ID ${requestId}를 보존했습니다.`,
         );
@@ -270,19 +319,23 @@ export function PlatformRefundReviewPanel({
       setMessage(`worker 처리 중 · request ID ${requestId}`);
       await poll(requestId);
     } catch {
-      setMessage(
-        requestId
-          ? `등록 결과를 확인하지 못했습니다. request ID ${requestId}를 보존했습니다.`
-          : "브라우저 복구 저장소를 사용할 수 없어 실행하지 않았습니다.",
-      );
-      if (!requestId) onBusyChange?.(false);
+      if (requestId) {
+        leaveUnresolved(
+          requestId,
+          `등록 결과를 확인하지 못했습니다. request ID ${requestId}를 보존했습니다.`,
+        );
+      } else {
+        setMessage("브라우저 복구 저장소를 사용할 수 없어 실행하지 않았습니다.");
+      }
     } finally {
       setSubmitting(false);
+      onBusyChange?.(false);
     }
   }
 
   const decisionDisabled =
     submitting ||
+    recoveryPending ||
     !selected ||
     selected.state !== "pending" ||
     preference === "" ||
@@ -357,6 +410,12 @@ export function PlatformRefundReviewPanel({
             </p>
           )}
 
+          {recoveryPending && !submitting && (
+            <p className="mt-3 rounded bg-amber-50 px-3 py-2 text-sm text-amber-900">
+              먼저 확인할 요청이 남아 있어 새 결정을 확정할 수 없습니다. 아래 결제 관리에서 그 요청의 상태를 확인하세요.
+            </p>
+          )}
+
           <div className="mt-4 overflow-x-auto">
             <table className="min-w-full text-left text-sm">
               <thead className="text-xs text-neutral-500">
@@ -383,12 +442,7 @@ export function PlatformRefundReviewPanel({
                           type="button"
                           onClick={() => {
                             setSelected(review);
-                            setPreference("");
-                            setSampleProvided("");
-                            setReason("");
-                            setEvidenceConfirmed(false);
-                            setEnvironmentConfirmed(false);
-                            setConfirmation("");
+                            resetDecision();
                           }}
                           disabled={submitting || new Date(review.dueAt) <= new Date()}
                           className="rounded bg-red-700 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-40"

@@ -1,3 +1,5 @@
+import { AccessDenied } from "@/components/AccessDenied";
+import { accessDeniedReason } from "@/lib/page-access";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 
@@ -101,7 +103,8 @@ function Status({ value }: { value: string }) {
 }
 
 export default async function FleetOperationsPage({ params }: { params: Promise<{ id: string }> }) {
-  await requirePlatformReadAccess();
+  const denied = await accessDeniedReason(requirePlatformReadAccess);
+  if (denied) return <AccessDenied title="운영 설정" reason={denied} />;
   const { id } = await params;
   const fleet = await getFleetOperationsView(id);
   if (!fleet) notFound();

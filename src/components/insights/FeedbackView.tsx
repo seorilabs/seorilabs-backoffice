@@ -16,7 +16,7 @@ export async function FeedbackView({ appId, date }: { appId?: string; date?: str
           추적 {new Set(monitoring.rows.map((row) => row.appId)).size}개 앱 · {monitoring.rows.length}조합
           {" / "}{monitoring.day} 수집 {monitoring.collected} · 미수집·실패 {monitoring.rows.length - monitoring.collected}
         </p>
-        <p className="mb-3 text-xs text-neutral-500">App Store · 한국 KR / 미국 US · 매일 21:20 KST 수집 · Apple 검색 API 최대 200개 결과 순서이며 기기 화면과 다를 수 있습니다.</p>
+        <p className="mb-3 text-xs text-neutral-500">App Store · 한국 KR / 미국 US · 매일 07:20·13:20·20:20 KST 수집 · Apple 검색 API 최대 200개 결과 순서이며 기기 화면과 다를 수 있습니다.</p>
         <ul className="divide-y divide-neutral-100">
           {monitoring.apps.filter((app) => app.keywords.length).map((app) => {
             const rows = monitoring.rows.filter((row) => row.appId === app.id);

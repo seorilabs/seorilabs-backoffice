@@ -56,8 +56,8 @@ export function PlanForm({
           idea: form.summary,
         });
         set("summary", r.text);
-      } catch (e) {
-        setError(e instanceof Error ? e.message : "AI 초안 생성 실패");
+      } catch {
+        setError("AI 초안을 만들지 못했습니다. 입력 내용은 그대로입니다. 잠시 후 다시 시도하고, 계속되면 앱 운영 권한을 확인해 주세요.");
       }
     });
   }

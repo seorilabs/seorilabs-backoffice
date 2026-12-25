@@ -1241,7 +1241,7 @@ export function FleetConfigEditor({
             </div>
           ))}
           {drafts.length === 0 && (
-            <div className="px-3 py-6 text-center text-sm text-neutral-400">적용 대기 초안가 없습니다.</div>
+            <div className="px-3 py-6 text-center text-sm text-neutral-400">적용 대기 초안이 없습니다.</div>
           )}
         </div>
       </div>

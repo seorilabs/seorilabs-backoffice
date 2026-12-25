@@ -66,7 +66,7 @@ export async function createPlanningIssue(
     ({ login } = await requireAppWriteAccess(app.id));
   } catch (error) {
     // GitHub에 보내기 전에 거절됐다는 것을 등록 결과를 모르는 상황과 구분해 알린다.
-    if (error instanceof PlatformAccessError) return { ok: false, error: error.message };
+    if (error instanceof PlatformAccessError) return { ok: false, error: "이 앱에 이슈를 등록할 권한이 없습니다." };
     throw error;
   }
   const body = renderBody(input, randomUUID());
