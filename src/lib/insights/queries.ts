@@ -33,8 +33,8 @@ export async function feedbackOverview(appId?: string) {
   ]);
   return { apps, reviews, market, insights };
 }
-/** 2026-12-24에 끝낸 앱인토스 수집의 실행 기록. 남아 있어도 확인할 일이 아니다. */
-const ENDED_SOURCES = ["ait_console", "ait-console-run", "ait-console-push"];
+/** 2026-12-24에 끝낸 앱인토스 수집과 12-25에 끝낸 스토어 공지 수집의 실행 기록. 남아 있어도 확인할 일이 아니다. */
+const ENDED_SOURCES = ["ait_console", "ait-console-run", "ait-console-push", "official-policy-feed"];
 
 export async function sourceHealth(appId?: string) {
   const apps = await prisma.app.findMany({
@@ -177,10 +177,6 @@ export async function sourceHealth(appId?: string) {
           expected.push(["apple-keyword", country + ":" + term, Boolean(app.iosBundle)]);
         for (const id of monitoring.competitorAppIds)
           expected.push(["apple-competitor", id + ":" + country, true]);
-      }
-      for (const feed of monitoring.officialFeeds) {
-        if (!rows.some((row) => row.source === "official-policy-feed" && row.target === feed))
-          expected.push(["official-policy-feed", feed, true]);
       }
       if (monitoring.checkSupportLinks && parsed.success) {
         const links = [

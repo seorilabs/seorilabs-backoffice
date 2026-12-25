@@ -508,10 +508,11 @@ export const monitoringConfigSchema = z.object({
   keywords: z.array(z.string().trim().min(1).max(100)).max(30),
   countries: z.array(z.string().regex(/^[a-z]{2}$/)).min(1).max(5),
   competitorAppIds: z.array(z.string().regex(/^[1-9]\d{0,19}$/)).max(20),
-  officialFeeds: z.array(z.enum(["apple-news", "android-developers", "toss-developers"])).max(3),
+  /** 2026-12-25에 끝낸 공지 수집의 옛 항목. 고칠 수 없는 기존 설정 버전을 읽으려고 받기만 하고 쓰지 않는다. */
+  officialFeeds: z.array(z.enum(["apple-news", "android-developers", "toss-developers"])).max(3).optional(),
   checkSupportLinks: z.boolean(),
 }).strict().superRefine((value, ctx) => {
-  for (const key of ["keywords", "countries", "competitorAppIds", "officialFeeds"] as const) {
+  for (const key of ["keywords", "countries", "competitorAppIds"] as const) {
     if (new Set(value[key]).size !== value[key].length) ctx.addIssue({ code: z.ZodIssueCode.custom, path: [key], message: "중복 항목을 제거하세요." });
   }
 });

@@ -234,7 +234,6 @@ async function main() {
             keywords: ["해전", "brand", "신규"],
             countries: ["kr", "us"],
             competitorAppIds: [],
-            officialFeeds: [],
             checkSupportLinks: false,
           },
         },

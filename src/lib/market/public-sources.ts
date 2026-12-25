@@ -1,23 +1,5 @@
-import { XMLParser } from "fast-xml-parser";
 import { z } from "zod";
 
-export const OFFICIAL_FEEDS = {
-  "apple-news": {
-    label: "Apple 개발자 소식",
-    url: "https://developer.apple.com/news/rss/news.rss",
-    host: "developer.apple.com",
-  },
-  "android-developers": {
-    label: "Android 개발자 소식",
-    url: "https://android-developers.googleblog.com/feeds/posts/default?alt=rss",
-    host: "android-developers.googleblog.com",
-  },
-  "toss-developers": {
-    label: "앱인토스 개발 공지",
-    url: "https://techchat-apps-in-toss.toss.im/c/notice/9.rss",
-    host: "techchat-apps-in-toss.toss.im",
-  },
-} as const;
 const appSchema = z
   .object({
     trackId: z.number().int().positive(),
@@ -126,44 +108,4 @@ export function createApplePublicClient(
       return request(url, 8 * 1024 * 1024);
     },
   };
-}
-export interface OfficialArticle {
-  title: string;
-  url: string;
-  publishedAt: Date;
-}
-export function parseOfficialFeed(
-  text: string,
-  feed: keyof typeof OFFICIAL_FEEDS,
-): OfficialArticle[] {
-  if (text.length > 2 * 1024 * 1024 || /<!DOCTYPE|<!ENTITY/i.test(text))
-    throw new Error("SOURCE_FEED_INVALID");
-  const parsed = new XMLParser({ processEntities: false, ignoreAttributes: false }).parse(text) as {
-    rss?: { channel?: { item?: unknown } };
-  };
-  const items = parsed.rss?.channel?.item;
-  if (!items) throw new Error("SOURCE_FEED_INVALID");
-  return (Array.isArray(items) ? items : [items]).slice(0, 30).flatMap((item) => {
-    const row = item as { title?: unknown; link?: unknown; pubDate?: unknown };
-    if (
-      typeof row.title !== "string" ||
-      typeof row.link !== "string" ||
-      typeof row.pubDate !== "string"
-    )
-      return [];
-    let url: URL;
-    try {
-      url = new URL(row.link);
-    } catch {
-      return [];
-    }
-    const publishedAt = new Date(row.pubDate);
-    if (
-      url.protocol !== "https:" ||
-      url.hostname !== OFFICIAL_FEEDS[feed].host ||
-      Number.isNaN(publishedAt.getTime())
-    )
-      return [];
-    return [{ title: row.title.replace(/<[^>]*>/g, "").slice(0, 160), url: url.href, publishedAt }];
-  });
 }

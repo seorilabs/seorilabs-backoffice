@@ -37,7 +37,6 @@ export function collectionSourceName(source: string) {
     "apple-public-lookup": "App Store 공개 정보 가져오기",
     "apple-competitor": "App Store 경쟁 앱 정보 가져오기",
     "support-link": "지원·개인정보 링크 확인",
-    "official-policy-feed": "스토어 공식 공지 가져오기",
     "reviews:APP_STORE": "App Store 리뷰 가져오기",
     "reviews:GOOGLE_PLAY": "Google Play 리뷰 가져오기",
   };

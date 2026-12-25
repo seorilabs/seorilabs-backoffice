@@ -162,10 +162,19 @@ const fullPayload = {
   ],
 };
 
+test("모니터링 설정은 끝난 공지 항목이 있어도 읽고, 새로 저장하면 그 항목만 빠진다", () => {
+  const monitoring = { enabled: true, keywords: ["매일 게임"], countries: ["kr"], competitorAppIds: ["990002"], checkSupportLinks: true };
+  const legacy = { schemaVersion: 1, markets: [], monitoring: { ...monitoring, officialFeeds: ["apple-news", "toss-developers"] } };
+  assert.deepEqual(configRevisionPayloadSchema.parse(legacy), legacy, "저장된 설정의 값과 해시를 바꾸지 않는다");
+  const saved = payloadFromDraft(draftFromPayload(legacy));
+  assert.deepEqual(saved, { schemaVersion: 1, markets: [], monitoring });
+  assert.deepEqual(configRevisionPayloadSchema.parse(saved), saved);
+});
+
 test("설정을 다시 저장해도 스토어·모니터링 검색어의 내부 공백은 그대로다", () => {
   const payload = { schemaVersion: 1, markets: [],
     localizations: [{ market: "app-store", locale: "en-US", keywords: ["idle  game", "daily puzzle"] }],
-    monitoring: { enabled: true, keywords: ["baseline keyword", "매일 게임"], countries: ["kr", "us"], competitorAppIds: [], officialFeeds: [], checkSupportLinks: false } };
+    monitoring: { enabled: true, keywords: ["baseline keyword", "매일 게임"], countries: ["kr", "us"], competitorAppIds: [], checkSupportLinks: false } };
   const saved = payloadFromDraft(draftFromPayload(payload)) as typeof payload;
   assert.deepEqual(saved.monitoring.keywords, payload.monitoring.keywords);
   assert.deepEqual(saved.localizations[0].keywords, payload.localizations[0].keywords);
