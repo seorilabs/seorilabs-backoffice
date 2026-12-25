@@ -12,7 +12,7 @@ async function main() {
   const suffix = Date.now();
   const app = await prisma.app.create({data:{slug:`qa-keyword-${suffix}`,repoFullName:`isolated/keyword-${suffix}`,displayName:'검색 검수 앱',type:'APP',engine:'GODOT',status:'ACTIVE',marketTargets:[],iosBundle:`com.qa.${suffix}`,playPackage:`com.qa.${suffix}`}});
   const task:KeywordTask={appId:app.id,market:'app-store',country:'kr',language:'en_us',term:'search term',revision:1,identity:app.iosBundle!};
-  await prisma.configRevision.create({data:{appId:app.id,revision:1,status:'ACTIVE',activeSlot:app.id,payloadHash:'a'.repeat(64),createdBy:'isolated-fixture',idempotencyKey:`qa-config-${suffix}`,payload:{schemaVersion:1,markets:[],monitoring:{enabled:true,keywords:['search term','second term','third term'],countries:['kr'],competitorAppIds:[],officialFeeds:[],checkSupportLinks:false}}}});
+  await prisma.configRevision.create({data:{appId:app.id,revision:1,status:'ACTIVE',activeSlot:app.id,payloadHash:'a'.repeat(64),createdBy:'isolated-fixture',idempotencyKey:`qa-config-${suffix}`,payload:{schemaVersion:1,markets:[],monitoring:{enabled:true,keywords:['search term','second term','third term'],countries:['kr'],competitorAppIds:[],checkSupportLinks:false}}}});
   const times=['2026-10-27T22:25:00Z','2026-10-28T04:25:00Z','2026-10-28T11:25:00Z'];
   // 보고 키가 날짜별로 고정되므로 전용 DB의 새 날짜를 매 실행 선택한다.
   const offset=await prisma.keywordCollectionBatch.count();

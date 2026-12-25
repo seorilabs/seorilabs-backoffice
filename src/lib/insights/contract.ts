@@ -50,7 +50,7 @@ export function personaForKind(kind: string): Persona {
   if (/release|submission|published|public-listing/.test(kind))
     return "release";
   if (/cost/.test(kind)) return "cost";
-  if (/keyword|competitor|policy/.test(kind)) return "market";
+  if (/keyword|competitor/.test(kind)) return "market";
   if (/metric|retention|acquisition/.test(kind)) return "growth";
   return "operations";
 }

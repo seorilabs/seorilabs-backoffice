@@ -72,7 +72,7 @@ function destination(kind: string, severity: string): DestinationKey {
   if (/release|submission|published|public-listing/.test(kind))
     return "release-ops";
   if (/metric|retention|realtime|liveops/.test(kind)) return "metric-insights";
-  if (/keyword|competitor|policy/.test(kind)) return "metrics-daily";
+  if (/keyword|competitor/.test(kind)) return "metrics-daily";
   return "app-ops";
 }
 function insightDestinations(kind:string,severity:string){const key=destination(kind,severity);return key === "metric-insights" ? notificationDestinations([key]) : destinationOrFallback(key,"backoffice");}

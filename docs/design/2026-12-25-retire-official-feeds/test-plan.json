@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "level": "L3",
+  "baseline": "6e63e636f84f6148a1d7151fee779ec22cbc454a",
+  "changedFeatures": [
+    "market-public-collection-and-android-vitals",
+    "fleet-configuration-revisions",
+    "portfolio-and-app-workspace",
+    "collection-health",
+    "feedback-and-market-observations",
+    "insight-signals-budget-and-worker",
+    "keyword-rank-history-and-charts"
+  ],
+  "environments": ["dev"],
+  "redesign": false,
+  "foundationRerun": false,
+  "floorOverrides": [],
+  "release": { "markets": ["service"], "until": "public" }
+}

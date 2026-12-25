@@ -5,7 +5,6 @@ import {
   keywordRank,
   significantRankChange,
   describeRankChange,
-  parseOfficialFeed,
 } from "./public-sources";
 test("검색 순서는 1부터 세고 권외·5위 변화·첫 관측을 구분함", () => {
   assert.equal(keywordRank([{ trackId: 4 }, { trackId: 8 }], 8), 2);
@@ -65,10 +64,4 @@ test("검색 응답의 유한한 크기 제한과 결과 200개 제한을 유지
     }),
   });
   await assert.rejects(tooMany.search("puzzle", "us"));
-});
-test("공식 피드는 허용 호스트만 저장하고 XML 외부 엔티티를 거부함", () => {
-  const rss =
-    "<rss><channel><item><title>Policy</title><link>https://developer.apple.com/news/example</link><pubDate>Thu, 08 Oct 2026 00:00:00 GMT</pubDate></item><item><title>Bad</title><link>https://evil.invalid</link><pubDate>Thu, 08 Oct 2026 00:00:00 GMT</pubDate></item></channel></rss>";
-  assert.equal(parseOfficialFeed(rss, "apple-news").length, 1);
-  assert.throws(() => parseOfficialFeed("<!DOCTYPE x>" + rss, "apple-news"));
 });

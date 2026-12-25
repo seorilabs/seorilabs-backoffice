@@ -9,7 +9,7 @@ const internalSignals = new Set([
   "review-rating-change",
   "metric-observation",
   "competitor-update",
-  "policy-update",
+  "policy-update", // 2026-12-25에 끝낸 스토어 공지 수집의 지난 기록
   "source-stale",
   "source-recovery",
   "release-impact",

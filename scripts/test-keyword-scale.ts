@@ -36,7 +36,7 @@ async function main() {
   assert.equal(await prisma.app.count(),0,"새 격리 DB를 사용합니다.");
   for(let i=1;i<=15;i++){
     const app=await prisma.app.create({data:{slug:`scale-${i}`,repoFullName:`qa/scale-${i}`,displayName:`격리 앱 ${i}`,type:"APP",engine:"RN",marketTargets:[],iosBundle:`com.scale.${i}`,playPackage:`com.scale.${i}`}});
-    await prisma.configRevision.create({data:{appId:app.id,revision:1,status:"ACTIVE",activeSlot:app.id,payloadHash:"a".repeat(64),createdBy:"isolated-fixture",idempotencyKey:`scale-config-${i}`,payload:{schemaVersion:1,markets:[],monitoring:{enabled:true,keywords:Array.from({length:i===15?5:29},(_,k)=>`term-${k}`),countries:["kr"],competitorAppIds:[],officialFeeds:[],checkSupportLinks:false}}}});
+    await prisma.configRevision.create({data:{appId:app.id,revision:1,status:"ACTIVE",activeSlot:app.id,payloadHash:"a".repeat(64),createdBy:"isolated-fixture",idempotencyKey:`scale-config-${i}`,payload:{schemaVersion:1,markets:[],monitoring:{enabled:true,keywords:Array.from({length:i===15?5:29},(_,k)=>`term-${k}`),countries:["kr"],competitorAppIds:[],checkSupportLinks:false}}}});
   }
   const first="2026-11-05-0720";
   await execute("2026-11-04T22:25:00Z",false);

@@ -6,13 +6,7 @@ import { configRevisionPayloadSchema } from "@/lib/control-plane/contracts";
 import { metricDayOf, toDbDay } from "@/lib/analytics/metric-day";
 import { observedCollection } from "@/lib/insights/collection";
 import { publishSignal } from "@/lib/insights/service";
-import {
-  createApplePublicClient,
-  OFFICIAL_FEEDS,
-  parseOfficialFeed,
-  boundedText,
-  type PublicApp,
-} from "./public-sources";
+import { createApplePublicClient, type PublicApp } from "./public-sources";
 
 const json = (value: unknown) => value as Prisma.InputJsonValue;
 const digest = (value: string) => createHash("sha256").update(value).digest("hex");
@@ -28,7 +22,6 @@ export async function collectMarketFeedback(now = new Date()) {
     },
   });
   const client = createApplePublicClient();
-  const configuredFeeds = new Map<keyof typeof OFFICIAL_FEEDS, string[]>();
   let failed = 0,
     collected = 0;
   async function save(input: {
@@ -69,9 +62,6 @@ export async function collectMarketFeedback(now = new Date()) {
     const parsed = configRevisionPayloadSchema.safeParse(app.configRevisions[0]?.payload);
     const config = parsed.success ? parsed.data.monitoring : undefined;
     if (!parsed.success || !config?.enabled) continue;
-    for (const feed of config.officialFeeds)
-      configuredFeeds.set(feed, [...(configuredFeeds.get(feed) ?? []), app.id]);
-
     if (config.checkSupportLinks) {
       const links = [parsed.data.support?.supportUrl, parsed.data.support?.privacyPolicyUrl].filter(
         (url): url is string => Boolean(url),
@@ -252,44 +242,6 @@ export async function collectMarketFeedback(now = new Date()) {
           failed++;
         }
       }
-    }
-  }
-  for (const [feed, appIds] of configuredFeeds) {
-    try {
-      const source = OFFICIAL_FEEDS[feed];
-      await observedCollection({ source: "official-policy-feed", target: feed }, async () => {
-        const response = await fetch(source.url, {
-          redirect: "error",
-          signal: AbortSignal.timeout(15_000),
-        });
-        if (!response.ok) throw new Error(`Official feed HTTP ${response.status}`);
-        const articles = parseOfficialFeed(await boundedText(response), feed).filter(
-          (article) =>
-            article.publishedAt <= now &&
-            now.getTime() - article.publishedAt.getTime() < 7 * 86400000,
-        );
-        for (const article of articles)
-          for (const appId of appIds)
-            await publishSignal({
-              dedupeKey: `policy:${appId}:${digest(article.url).slice(0, 40)}`,
-              appId,
-              kind: "policy-update",
-              title: `${source.label}: ${article.title}`.slice(0, 180),
-              observedAt: article.publishedAt,
-              facts: [
-                {
-                  id: "announcement",
-                  label: "공식 공지",
-                  value: article.title.slice(0, 150),
-                  source: source.label,
-                },
-              ],
-              sourceRefs: [{ label: "원문", url: article.url }],
-            });
-        return { value: null, count: articles.length };
-      });
-    } catch {
-      failed++;
     }
   }
   return { collected, failed };
