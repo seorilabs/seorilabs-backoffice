@@ -755,6 +755,8 @@ ConfigRevision은 `sourceObservationId` FK와 backfill contract version을 보�
 default-branch exact discovery, current-SHA BuildTarget을 다시 잠가 읽는다. 기존 ACTIVE snapshot의 HMAC,
 revision identity, payload digest가 모두 유효하고 latest DRAFT를 포함한 desired payload 전체 digest와 enabled
 market 집합이 그대로일 때만 source-only immutable revision을 만들고 `DRAFT → ACTIVE` CAS를 수행한다.
+빌드 코드는 남아 있지만 출시하지 않는 market은 설정에 `enabled: false`로 적는다. 적힌 market의 BuildTarget은
+이 비교에서 빼고, 설정에 없는 market이 새로 나타나면 `BUILD_TARGET_MARKET_CHANGED`로 사람 입력을 기다린다.
 같은 source observation은 contract unique key와 deterministic activation key로 한 번만 처리한다. payload,
 BuildTarget market, legacy DRAFT 또는 snapshot이 다르면 기존 DRAFT/ACTIVE를 변경하지 않고 `NEEDS_INPUT`으로
 남긴다. audit에는 변경 0건과 source/revision 공개 identity만 기록하며 provider execution, 법적·결제·심사,

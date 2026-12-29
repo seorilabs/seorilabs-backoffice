@@ -2,6 +2,7 @@
 
 | 날짜 | 설계와 승인 | 실행 |
 | --- | --- | --- |
+| 2026-12-29 | [사용하지 않는 마켓과 설정 자동 갱신 v1](2026-12-29-disabled-market-rebase/design.md) — 사용자 “넣어”, 꺼 둔 마켓을 빌드 대상 비교에서 제외, L1 서비스 검증과 운영 배포 | [#627](https://github.com/seorilabs/seorilabs-backoffice/issues/627) |
 | 2026-12-25 | [스토어 공식 공지 수집 종료 v1](2026-12-25-retire-official-feeds/design.md) — 사용자 “없애고 배포도 하자.”, 기존 설정 버전은 계속 읽음, L3 전체 회귀와 운영 배포 | [#625](https://github.com/seorilabs/seorilabs-backoffice/issues/625) |
 | 2026-12-25 | [결과를 내지 않는 예약 작업 제거 v1](2026-12-25-retire-idle-jobs/design.md) — 사용자 “쓸모없는 잡이 있는지도 살펴보고 한번에 처리하고 배포하자”, 예약 작업 5개 제거, L3 전체 회귀와 운영 배포 | [#623](https://github.com/seorilabs/seorilabs-backoffice/issues/623) |
 | 2026-12-24 | [앱인토스 콘솔 지표 수집 종료 v1](2026-12-24-retire-ait-console-metrics/design.md) — 사용자 “앱인토스 수집 안해도 되니까 끄자”, 수집과 보고 제거·과거 자료 보존, L1 서비스 검증과 운영 배포 | [#615](https://github.com/seorilabs/seorilabs-backoffice/issues/615) |

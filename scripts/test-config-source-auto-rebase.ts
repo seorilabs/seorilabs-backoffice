@@ -126,7 +126,7 @@ async function observeSource(input: {
   repoFullName: string;
   sourceSha: string;
   observedAt: Date;
-  markets: Array<"google-play" | "app-store">;
+  markets: Array<"google-play" | "app-store" | "apps-in-toss">;
 }) {
   await prisma.repositoryRegistration.update({
     where: { repoId: input.repoId },
@@ -274,6 +274,65 @@ async function main() {
   }
   assert.equal(await prisma.configRevision.count({ where: { appId: targetDrift.appId } }), 1);
 
+  // 끈 마켓의 빌드 코드가 남은 앱은 새 커밋을 따라가고, 설정 내용은 그대로다.
+  const disabledMarket = await createFixture({
+    suffix: "disabled-market",
+    repoId: 9_000_000_099n,
+    observedAt: new Date(observedAt.getTime() + 12_000),
+  });
+  await observeSource({
+    ...disabledMarket,
+    sourceSha: SHA_B,
+    observedAt: new Date(observedAt.getTime() + 13_000),
+    markets: ["google-play", "apps-in-toss"],
+  });
+  const undeclaredMarket = await autoRebaseCurrentActiveConfigSource({
+    repoId: disabledMarket.repoId,
+    actor: "scheduler:desired-state-backfill",
+    signingKey: SIGNING_KEY,
+  });
+  assert.equal(undeclaredMarket.outcome, "NEEDS_INPUT");
+  if (undeclaredMarket.outcome === "NEEDS_INPUT") {
+    assert.equal(undeclaredMarket.reason, "BUILD_TARGET_MARKET_CHANGED");
+  }
+  const declaredOff = await createConfigRevision({
+    repoId: disabledMarket.repoId,
+    expectedLatestRevision: 1,
+    payload: {
+      ...configPayload(),
+      markets: [...configPayload().markets, { market: "apps-in-toss", enabled: false, locales: [] }],
+    },
+    actor: "integration-human",
+    idempotencyKey: "config-source-auto-disabled-market-config-b",
+  });
+  await activateConfigRevision({
+    repoId: disabledMarket.repoId,
+    revision: declaredOff.revision.revision,
+    expectedActiveRevision: 1,
+    actor: "integration-human",
+    idempotencyKey: "config-source-auto-disabled-market-activate-b",
+    signingKey: SIGNING_KEY,
+  });
+  await observeSource({
+    ...disabledMarket,
+    sourceSha: SHA_C,
+    observedAt: new Date(observedAt.getTime() + 14_000),
+    markets: ["google-play", "apps-in-toss"],
+  });
+  const followed = await autoRebaseCurrentActiveConfigSource({
+    repoId: disabledMarket.repoId,
+    actor: "scheduler:desired-state-backfill",
+    signingKey: SIGNING_KEY,
+  });
+  assert.equal(followed.outcome, "SOURCE_REBASED_AND_ACTIVATED");
+  const followedActive = await prisma.configRevision.findFirstOrThrow({
+    where: { appId: disabledMarket.appId, status: "ACTIVE" },
+    include: { sourceObservation: true },
+  });
+  assert.equal(followedActive.revision, 3);
+  assert.equal(followedActive.sourceObservation?.sourceSha, SHA_C);
+  assert.equal(followedActive.payloadHash, declaredOff.revision.payloadHash);
+
   const invalidSnapshot = await createFixture({
     suffix: "invalid-snapshot",
     repoId: 9_000_000_093n,
@@ -406,6 +465,7 @@ async function main() {
     duplicateRevisionCreated: 0,
     desiredPayloadChangeActivated: false,
     buildTargetChangeActivated: false,
+    disabledMarketFollowed: true,
     invalidSnapshotActivated: false,
     pausedAndDeprecatedProductCohort: true,
     providerMutationAttempted: false,

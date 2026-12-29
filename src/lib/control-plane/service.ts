@@ -527,8 +527,9 @@ type SourceRebaseBuildTarget = {
 };
 
 /**
- * 자동 활성화는 current source에서 확인된 market 집합과 서명된 ACTIVE payload가
- * 완전히 같은 경우에만 허용한다. locale, 법적 선언, asset, cloud/provider 설정은
+ * 자동 활성화는 current source에서 확인된 market 집합과 서명된 ACTIVE payload에서
+ * 켠 market 집합이 같은 경우에만 허용한다. `enabled: false`로 적은 market은 사람이
+ * 쓰지 않기로 정한 것이므로 빌드 코드가 남아 있어도 비교하지 않는다. locale, 법적 선언, asset, cloud/provider 설정은
  * discovery가 판단하지 않고 payload 전체 digest 동일성으로 변경 0건을 강제한다.
  */
 export function assessConfigSourceAutoRebaseSafety(input: {
@@ -550,11 +551,15 @@ export function assessConfigSourceAutoRebaseSafety(input: {
     .filter((profile) => profile.enabled)
     .map((profile) => profile.market)
     .sort();
+  const disabledMarkets = new Set<string>(
+    active.markets.filter((profile) => !profile.enabled).map((profile) => profile.market),
+  );
   const currentMarketCounts = new Map<string, number>();
   for (const target of input.buildTargets) {
     if (
       target.observedSha?.toLowerCase() !== input.sourceSha.toLowerCase()
       || !BUILD_TARGET_MARKETS.includes(target.market as BuildTargetMarket)
+      || disabledMarkets.has(target.market!)
     ) continue;
     currentMarketCounts.set(target.market!, (currentMarketCounts.get(target.market!) ?? 0) + 1);
   }

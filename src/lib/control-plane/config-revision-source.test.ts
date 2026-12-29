@@ -454,6 +454,43 @@ test("source-only 자동 활성화는 payload 전체와 exact-SHA market 집합�
   );
 });
 
+test("설정에서 끈 마켓의 빌드 대상은 source-only 자동 활성화를 막지 않는다", () => {
+  const googlePlay = { market: "google-play", enabled: true, locales: [], releaseChannel: "internal" };
+  const appsInTossOff = { market: "apps-in-toss", enabled: false, locales: [] };
+  const assess = (
+    markets: Array<Record<string, unknown>>,
+    targets: string[],
+    desiredMarkets = markets,
+  ) => assessConfigSourceAutoRebaseSafety({
+    sourceSha: SOURCE_SHA,
+    activePayload: { schemaVersion: 1, markets },
+    desiredPayload: { schemaVersion: 1, markets: desiredMarkets },
+    buildTargets: targets.map((market) => ({ market, observedSha: SOURCE_SHA })),
+  });
+  // 끈 마켓은 빌드 대상이 있든, 없든, 둘 이상이든 비교하지 않는다.
+  assert.equal(assess([googlePlay, appsInTossOff], ["google-play", "apps-in-toss"]), null);
+  assert.equal(assess([googlePlay, appsInTossOff], ["google-play"]), null);
+  assert.equal(
+    assess([googlePlay, appsInTossOff], ["google-play", "apps-in-toss", "apps-in-toss"]),
+    null,
+  );
+  // 설정에 적지 않은 마켓과 켠 마켓의 누락, 중복은 계속 사람 입력을 기다린다.
+  for (const [markets, targets] of [
+    [[googlePlay], ["google-play", "apps-in-toss"]],
+    [[googlePlay, appsInTossOff], ["google-play", "apps-in-toss", "app-store"]],
+    [[googlePlay, appsInTossOff], ["apps-in-toss"]],
+    [[googlePlay, appsInTossOff], ["google-play", "google-play", "apps-in-toss"]],
+    [[], ["google-play"]],
+  ] as Array<[Array<Record<string, unknown>>, string[]]>) {
+    assert.equal(assess(markets, targets), "BUILD_TARGET_MARKET_CHANGED");
+  }
+  // 끄는 결정이 아직 DRAFT에만 있으면 자동으로 활성화하지 않는다.
+  assert.equal(
+    assess([googlePlay], ["google-play", "apps-in-toss"], [googlePlay, appsInTossOff]),
+    "DESIRED_PAYLOAD_CHANGED",
+  );
+});
+
 test("legacy discovery projection은 exact import relation과 parity evidence를 모두 요구한다", () => {
   const evidence = {
     revisionId: "revision-1",
