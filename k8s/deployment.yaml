@@ -123,9 +123,9 @@ spec:
             - name: GEMINI_TIMEOUT_MS
               value: "60000"
             # 서리 재무 리포트(/api/admin/finance-report)와 /ask 의 cost_summary 는
-            # 웹 Pod 에서 돈다. GCP 월 예산(원) 70/90/100% 에서 경고한다.
+            # 웹 Pod 에서 돈다. GCP 월 예산(원) 70/100% 에서 경고한다.
             - name: GCP_MONTHLY_BUDGET_KRW
-              value: "20000"
+              value: "10000"
             # GA4→BigQuery 지표 수집(수집/보고 CronJob + /analytics 대시보드).
             - name: FEATURE_GA4_ANALYTICS
               value: "true"
