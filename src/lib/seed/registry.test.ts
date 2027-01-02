@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { computeRepoSeed, type Octo, type RepoLite } from "./compute";
+import { computeRepoSeed, discoveredIdentity, type Octo, type RepoLite } from "./compute";
 
 // seedRepo 통합 경로 회귀 테스트: octokit(getContent) 워크플로우 존재 read → deriveMarketTargets → configHash.
 // deriveMarketTargets 단위 테스트(market-targets.test.ts)는 순수 함수만 검증하므로,
@@ -420,4 +420,18 @@ test("Backoffice 운영 표시명은 스토어 이름과 별도로 고정한다"
     assert.ok(seed);
     assert.equal(seed.displayName, expected);
   }
+});
+
+test("스토어 설정 파일이 없으면 탐지가 채운 식별자를 지우지 않는다", async () => {
+  const withoutConfig = await computeRepoSeed(fakeOctokit({ "godot/project.godot": "config_version=5" }), ORG, REPO);
+  assert.ok(withoutConfig);
+  // undefined는 Prisma가 그 열을 건드리지 않는다는 뜻이다.
+  assert.deepEqual(discoveredIdentity(withoutConfig), { playPackage: undefined, iosBundle: undefined, aitAppName: undefined });
+
+  const withConfig = await computeRepoSeed(fakeOctokit({
+    "godot/project.godot": "config_version=5",
+    "play-store/google-play.config.json": JSON.stringify({ packageName: "com.seorilabs.sample" }),
+  }), ORG, REPO);
+  assert.ok(withConfig);
+  assert.equal(discoveredIdentity(withConfig).playPackage, "com.seorilabs.sample");
 });

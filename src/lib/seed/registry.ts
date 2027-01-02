@@ -2,7 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { getInstallationOctokit } from "@/lib/github/app";
 import { backfillRepo } from "@/lib/sync/backfill";
 import { env } from "@/lib/env";
-import { computeRepoSeed, type Octo, type RepoLite } from "./compute";
+import { computeRepoSeed, discoveredIdentity, type Octo, type RepoLite } from "./compute";
 import { Prisma } from "@prisma/client";
 import { syncPlatformRegistryBindings } from "@/lib/platform/registry-bindings";
 import { repositoryClassificationPolicy } from "@/lib/control-plane/repository-classification";
@@ -42,11 +42,9 @@ async function seedRepo(
       engine: seed.engine,
       isPublicRepo: seed.isPublicRepo,
       firebaseProject: seed.firebaseProject,
-      playPackage: seed.playPackage,
-      iosBundle: seed.iosBundle,
+      ...discoveredIdentity(seed),
       appleTeamId: seed.appleTeamId,
       iosSku: seed.iosSku,
-      aitAppName: seed.aitAppName,
       marketTargets: seed.marketTargets,
       opsManifest: seed.opsManifest
         ? (seed.opsManifest as unknown as Prisma.InputJsonValue)
