@@ -26,7 +26,8 @@ const valueSchema = z.object({ integerValue: z.union([z.string(), z.number()]).o
 const streamSchema = z.array(z.object({
   header: z.object({ dateRange: z.object({ startDate: z.object({ year: z.number(), month: z.number(), day: z.number() }), endDate: z.object({ year: z.number(), month: z.number(), day: z.number() }) }), localizationSettings: z.object({ currencyCode: z.string().regex(/^[A-Z]{3}$/) }) }).optional(),
   row: z.object({ dimensionValues: z.record(z.object({ value: z.string() })), metricValues: z.record(valueSchema) }).optional(),
-  footer: z.object({ matchingRowCount: z.union([z.string(), z.number()]), warnings: z.array(z.unknown()).optional() }).optional(),
+  // AdMob은 자료가 없으면 건수 0을 적지 않고 빈 footer만 보낸다.
+  footer: z.object({ matchingRowCount: z.union([z.string(), z.number()]).default(0), warnings: z.array(z.unknown()).optional() }).optional(),
 }));
 export function parseAdmobReport(raw: unknown, input: { appId: string; start: string; end: string; processingDate: string; currency: string }): DatedMetricRow[] {
   const stream = streamSchema.parse(raw), header = stream[0]?.header, footer = stream.at(-1)?.footer;
@@ -55,22 +56,33 @@ export function parseAdmobReport(raw: unknown, input: { appId: string; start: st
     return cells;
   });
 }
+const admobAppSchema = z.object({ appId: z.string(), platform: z.enum(["ANDROID", "IOS"]), linkedAppInfo: z.object({ appStoreId: z.string() }).optional() });
+export type AdmobApp = z.infer<typeof admobAppSchema>;
+
+export async function listAdmobApps(accountId: string, request: AdmobRequest = admobRequest): Promise<AdmobApp[]> {
+  const apps = new Map<string, AdmobApp>(), seen = new Set<string>();
+  let token: string | undefined;
+  do {
+    if (token && seen.has(token)) throw new Error("ADMOB_PAGINATION_INVALID");
+    if (token) seen.add(token);
+    const page = z.object({ apps: z.array(admobAppSchema).default([]), nextPageToken: z.string().optional() }).parse(await request(`/accounts/${accountId}/apps?pageSize=100${token ? `&pageToken=${encodeURIComponent(token)}` : ""}`));
+    for (const app of page.apps) { if (apps.has(app.appId)) throw new Error("ADMOB_APP_DUPLICATE"); apps.set(app.appId, app); }
+    token = page.nextPageToken;
+  } while (token);
+  return [...apps.values()];
+}
+
+export async function listAdmobPublisherIds(request: AdmobRequest = admobRequest): Promise<string[]> {
+  return z.object({ account: z.array(z.object({ publisherId: z.string() })).default([]) }).parse(await request("/accounts")).account.map((one) => one.publisherId);
+}
+
 export async function readAdmob(input: { accountId: string; appId: string; timeZone: string; start: string; end: string; processingDate: string; applicationId?: string }, request: AdmobRequest = admobRequest) {
   const account = z.object({ publisherId: z.string(), reportingTimeZone: z.string(), currencyCode: z.string() }).parse(await request(`/accounts/${input.accountId}`));
   if (account.publisherId !== input.accountId || account.reportingTimeZone !== input.timeZone) throw new Error("ADMOB_ACCOUNT_MISMATCH");
   if (!input.applicationId) throw new Error("ADMOB_APP_IDENTITY_MISSING");
-  const appSchema = z.object({ appId: z.string(), platform: z.enum(["ANDROID", "IOS"]), linkedAppInfo: z.object({ appStoreId: z.string() }).optional() });
-  let app: z.infer<typeof appSchema> | undefined, token: string | undefined;
-  const seen = new Set<string>();
-  do {
-    if (token && seen.has(token)) throw new Error("ADMOB_PAGINATION_INVALID");
-    if (token) seen.add(token);
-    const page = z.object({ apps: z.array(appSchema).default([]), nextPageToken: z.string().optional() }).parse(await request(`/accounts/${input.accountId}/apps?pageSize=100${token ? `&pageToken=${encodeURIComponent(token)}` : ""}`));
-    for (const one of page.apps) if (one.appId === input.appId) { if (app) throw new Error("ADMOB_APP_DUPLICATE"); app = one; }
-    token = page.nextPageToken;
-  } while (token);
+  const app = (await listAdmobApps(input.accountId, request)).find((one) => one.appId === input.appId);
   if (!app) throw new Error("ADMOB_APP_IDENTITY_MISSING");
-  if (app.appId !== input.appId || app.linkedAppInfo?.appStoreId !== input.applicationId) throw new Error("ADMOB_APP_IDENTITY_MISMATCH");
+  if (app.linkedAppInfo?.appStoreId !== input.applicationId) throw new Error("ADMOB_APP_IDENTITY_MISMATCH");
   const raw = await request(`/accounts/${input.accountId}/networkReport:generate`, { reportSpec: {
     dateRange: { startDate: date(input.start), endDate: date(input.end) },
     dimensions: ["DATE", "APP", "COUNTRY", "FORMAT", "AD_UNIT"], metrics: ["AD_REQUESTS", "MATCHED_REQUESTS", "IMPRESSIONS", "CLICKS", "ESTIMATED_EARNINGS"],

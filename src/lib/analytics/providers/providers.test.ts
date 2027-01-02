@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import { applePages, readAppleInstance, downloadAppleSegment } from "./apple-analytics";
-import { parseAdmobReport } from "./admob";
+import { listAdmobApps, parseAdmobReport } from "./admob";
 import { aggregateReportRows } from "../report-query";
 import { unifiedMetricRowSchema } from "../unified-metrics";
 
@@ -55,4 +55,16 @@ test("AdMob no-fill 행의 분모 0은 다른 행의 표시율·eCPM을 숨기�
 });
 test("AdMob 최근 수익도 경과일이 부족하면 잠정으로 표시한다", () => {
   assert.equal(parseAdmobReport(report(), { ...admobInput, processingDate: "2026-10-16" }).find((cell) => cell.row.metric === "ad_estimated_revenue")!.row.valueStatus, "provisional");
+});
+test("AdMob이 자료 없음으로 보내는 빈 footer는 빈 보고로 읽고, 행이 있는데 건수가 없으면 거절한다", () => {
+  const [header, row] = report();
+  assert.deepEqual(parseAdmobReport([header, { footer: {} }], admobInput), []);
+  assert.throws(() => parseAdmobReport([header, row, { footer: {} }], admobInput), /PARTIAL/);
+  assert.throws(() => parseAdmobReport([header], admobInput), /PARTIAL/);
+});
+test("AdMob 앱 목록은 모든 페이지를 읽고 중복과 순환을 거절한다", async () => {
+  const app = (appId: string) => ({ appId, platform: "ANDROID" });
+  assert.deepEqual((await listAdmobApps("pub-1", async (path) => path.includes("pageToken") ? { apps: [app("b")] } : { apps: [app("a")], nextPageToken: "next" })).map((one) => one.appId), ["a", "b"]);
+  await assert.rejects(listAdmobApps("pub-1", async () => ({ apps: [], nextPageToken: "same" })), /PAGINATION/);
+  await assert.rejects(listAdmobApps("pub-1", async (path) => path.includes("pageToken") ? { apps: [app("a")] } : { apps: [app("a")], nextPageToken: "next" }), /DUPLICATE/);
 });

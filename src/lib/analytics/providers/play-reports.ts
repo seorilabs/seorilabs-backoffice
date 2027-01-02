@@ -3,6 +3,22 @@ import { env } from "@/lib/env";
 import { parseReportFile, playInstallRows } from "../report-files";
 import { createHash } from "node:crypto";
 
+/** 공용 계정이 읽는 개발자 계정별 보고서 저장소. managed는 모든 앱을 백오피스에서 관리하는 계정이다. */
+export const PLAY_REPORT_BUCKETS: ReadonlyArray<{ bucket: string; account: string; managed: boolean }> = [
+  { bucket: "pubsite_prod_5340180901630471060", account: "Seorilabs Studio", managed: true },
+  { bucket: "pubsite_prod_7593567020638200144", account: "SeoriLabs", managed: false },
+  { bucket: "pubsite_prod_5851687664284043768", account: "seorilabs.com", managed: false },
+  { bucket: "pubsite_prod_rev_09201308310220260038", account: "Seolee Apps", managed: false },
+];
+
+/** 주어진 달(YYYYMM)에 설치 보고서가 만들어진 패키지. */
+export async function listPlayInstallPackages(bucket: string, months: readonly string[]): Promise<string[]> {
+  if (!env.googlePlayServiceAccountJson()) throw new Error("PLAY_REPORT_PERMISSION_REQUIRED");
+  const storage = new Storage({ credentials: JSON.parse(env.googlePlayServiceAccountJson()) });
+  const [files] = await storage.bucket(bucket).getFiles({ matchGlob: `stats/installs/installs_*_{${months.join(",")}}_country.csv` });
+  return [...new Set(files.flatMap((file) => file.name.match(/\/installs_(.+)_\d{6}_country\.csv$/)?.[1] ?? []))].sort();
+}
+
 /** 월별 원천의 대상과 generation을 고정하고 전체 합계와 국가별 수치를 중복 합산하지 않는다. */
 export async function readPlayInstallReport(bucket: string, packageName: string, month: string) {
   if (!/^pubsite_prod_(?:rev_)?\d+$/.test(bucket) || !/^[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)+$/.test(packageName) || !/^\d{6}$/.test(month)) throw new Error("PLAY_REPORT_TARGET_INVALID");

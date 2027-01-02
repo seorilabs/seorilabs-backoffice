@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { prisma } from "@/lib/prisma";
-import { checkMetricConnections, METRIC_CONNECTION_JOB } from "@/lib/core/metric-connection-check";
+import { checkMetricConnections, checkStoreReportConnections, METRIC_CONNECTION_JOB, STORE_REPORT_CONNECTION_JOB } from "@/lib/core/metric-connection-check";
 import { toDbDay } from "@/lib/analytics/metric-day";
 
 // 앱 설정, 스토어 관측, 장애 저장은 격리 MySQL을 쓰고 GA4 조회만 대신한다.
@@ -10,7 +10,7 @@ async function main() {
   const url = new URL(process.env.DATABASE_URL ?? "");
   assert.ok(["127.0.0.1", "localhost"].includes(url.hostname) && /qa|test/i.test(url.pathname), "localhost의 격리 QA DB가 필요합니다.");
   const suffix = Date.now();
-  const create = (name: string, data: { status?: "ACTIVE" | "PAUSED" | "DEPRECATED"; iosBundle?: string } = {}) => prisma.app.create({ data: {
+  const create = (name: string, data: { status?: "ACTIVE" | "PAUSED" | "DEPRECATED"; iosBundle?: string; playPackage?: string } = {}) => prisma.app.create({ data: {
     slug: `qa-${name}-${suffix}`, displayName: "연결 검수", repoFullName: `qa/${name}-${suffix}`, type: "GAME", engine: "GODOT", marketTargets: [], ...data } });
   const activate = async (appId: string, revision: number, payload: object) => {
     await prisma.configRevision.updateMany({ where: { appId, status: "ACTIVE" }, data: { status: "SUPERSEDED" } });
@@ -56,6 +56,36 @@ async function main() {
   assert.deepEqual(failed.unverified, ["GA4 속성 확인 실패"]); assert.equal(failed.status, "OPEN");
   const invisible = await check({ listGa4PropertyIds: async () => [] });
   assert.deepEqual(invisible.unverified, ["GA4 속성 확인 실패"], "속성이 하나도 보이지 않으면 누락 없음으로 보지 않습니다.");
+
+  const store = await create("store", { playPackage: `com.qa.store${suffix}` });
+  const admobAppId = "ca-app-pub-1111111111111111~2222222222", studio = "pubsite_prod_5340180901630471060";
+  const asked: string[][] = [];
+  const storePorts = {
+    listPlayInstallPackages: async (bucket: string, months: readonly string[]) => { asked.push([...months]); return bucket === studio ? [store.playPackage!, "com.qa.unregistered"] : ["com.qa.unmanaged"]; },
+    listAdmobPublisherIds: async () => ["pub-1111111111111111"],
+    listAdmobApps: async () => [{ appId: admobAppId, platform: "ANDROID" as const, linkedAppInfo: { appStoreId: store.playPackage! } }],
+  };
+  const checkStore = async (over: Partial<typeof storePorts> = {}, at = new Date(now.getTime() + ++sequence * 60_000)) => {
+    const result = await checkStoreReportConnections(at, `qa-store-${suffix}-${sequence}`, { ...storePorts, ...over });
+    const incident = await prisma.operationalIncident.findFirst({ where: { source: "collection", kind: STORE_REPORT_CONNECTION_JOB }, orderBy: { firstDetectedAt: "desc" } });
+    return { ...result, status: incident?.status ?? null };
+  };
+  const storeGaps = await checkStore();
+  assert.deepEqual(storeGaps.gaps, [`${store.slug}: Google Play 설치 연결 없음(${studio})`, "com.qa.unregistered: Seorilabs Studio 계정에 있는데 백오피스에 등록되지 않음", `${store.slug}: AdMob Android 연결 없음(${admobAppId})`]);
+  assert.equal(storeGaps.status, "OPEN"); assert.deepEqual(asked[0], ["202612", "202611"]);
+
+  await activate(store.id, 1, {
+    ads: { provider: "admob", publisherId: "pub-1111111111111111", catalogLogicalId: `app/${store.slug}/admob/public-identifiers`, platforms: [{ platform: "android", applicationId: store.playPackage, admobAppId, placements: [{ key: "banner", format: "banner", adUnitId: "ca-app-pub-1111111111111111/3333333333" }] }] },
+    analyticsSources: [
+      { id: "play-reports-primary", source: "play-reports", enabled: true, timeZone: "America/Los_Angeles", accountId: studio, resourceId: store.playPackage, credentialId: "shared/google-play/publisher" },
+      { id: "admob-android", source: "admob", enabled: true, timeZone: "Asia/Seoul", accountId: "pub-1111111111111111", resourceId: admobAppId, credentialId: "shared/admob/reporting" },
+    ] });
+  const onlyStore = { listPlayInstallPackages: async () => [store.playPackage!] };
+  const storeConnected = await checkStore(onlyStore);
+  assert.deepEqual(storeConnected.gaps, []); assert.equal(storeConnected.status, "RECOVERED");
+  const storeFailed = await checkStore({ listPlayInstallPackages: async (bucket: string) => { if (bucket === studio) throw new Error("403"); return bucket.includes("rev") ? [] : [store.playPackage!]; }, listAdmobPublisherIds: async () => [] });
+  assert.deepEqual(storeFailed.unverified, ["Google Play 보고서 목록 확인 실패(Seorilabs Studio)", "Google Play 보고서 목록 확인 실패(Seolee Apps)", "AdMob 앱 목록 확인 실패"], "목록이 비면 누락 없음으로 보지 않습니다.");
+  assert.equal(storeFailed.status, "OPEN");
   console.log(JSON.stringify({ ok: true, cases: sequence, fixtureOnly: true }));
 }
 

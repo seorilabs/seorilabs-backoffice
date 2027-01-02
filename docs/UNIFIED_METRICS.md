@@ -9,14 +9,14 @@
 | 소스 | 기존 자격증명 | 필요한 입력·확인 |
 |---|---|---|
 | App Store 분석 | `shared/apple/app-store-connect-uploader` | issuer ID, 숫자 app ID, UTC. bundle ID를 공급자에서 다시 확인한다. 최초 ONGOING·ONE_TIME_SNAPSHOT 생성에는 계정의 보고서 관리 권한이 필요하다. |
-| Google Play 설치 보고 | `shared/google-play/publisher` | `pubsite_prod_<개발자 ID>` bucket, package, 원천 보고 시간대. 게시 권한과 보고서 bucket 읽기 권한은 별개다. |
+| Google Play 설치 보고 | `shared/google-play/publisher` | 개발자 계정의 보고서 bucket, package, `America/Los_Angeles`. 네 계정의 bucket은 `src/lib/analytics/providers/play-reports.ts`의 `PLAY_REPORT_BUCKETS`에 있다. Seolee Apps만 `pubsite_prod_rev_` 이름을 쓴다. 게시 권한과 보고서 bucket 읽기 권한은 별개다. |
 | Google Play 판매 보고 | `shared/google-play/publisher` | 앱별 연결 없이 판매용 개발자 계정의 `pubsite_prod_<개발자 ID>/sales/` 월별 파일을 읽는다. 계정 목록은 `src/lib/finance/play-sales.ts`에 있다. 주문번호와 구매자 위치는 저장하지 않는다. |
 | Android 품질 | `shared/google-play/publisher` | 기존 identity의 공개 client ID, package, America/Los_Angeles. 공식 앱 목록·품질 API 권한·DAILY 최신 종료일을 확인한다. |
-| AdMob 네트워크 보고 | `shared/admob/reporting` | publisher·AdMob app ID, 별도 보고 OAuth 동의(`admob.report`·`admob.readonly`)와 계정 시간대. 같은 설정의 ads 식별자와 공식 앱 목록을 대조한다. iOS는 bundle과 Apple 숫자 app ID의 기존 연결도 검증한다. Play/Firebase 인증으로 대체하지 않는다. 현재 미등록이면 기존 연결을 제공받기 전까지 입력 필요다. |
+| AdMob 네트워크 보고 | `shared/admob/reporting` | publisher·AdMob app ID, 별도 보고 OAuth 동의(`admob.readonly`)와 계정 시간대. 같은 설정의 ads 식별자와 공식 앱 목록을 대조한다. iOS는 bundle과 Apple 숫자 app ID의 기존 연결도 검증한다. Play/Firebase 인증으로 대체하지 않는다. |
 
 Apple은 Standard 보고서만 사용하여 Detailed와 중복 합산하지 않는다. 다운로드·발견/참여·설치/삭제·세션·오류·동의·구매·구독 이벤트/상태를 지원한다. 모든 페이지와 segment를 확인하고 MD5·크기 검증을 마친 뒤 날짜 partition을 저장한다. 같은 날짜의 더 최신 processingDate는 이전 차원 행을 통째로 대체한다. 최초 자료 생성 대기와 개인정보 보호에 따른 빈 셀은 확인된 0이 아니다.
 
-Play는 국가별 월간 설치 파일의 generation을 고정하고 CRC32C를 검증한다. 전체 합계 파일을 함께 합산하지 않는다. API 연결이 없는 공식 파일은 `POST /api/admin/analytics/import-play-report`로 원본 base64·SHA256·공식 gs 경로·generation·processingDate를 제공한다. 관리자 토큰과 기존 identity의 공식 파일 메타데이터 읽기 권한이 필요하며 앱/계정/패키지/월/설정/해시/generation/크기/CRC32C가 다르면 거절한다. 임의 버전 숫자는 자동 수집의 기준값을 높이지 못한다. 응답은 runId와 처리 날짜 범위다.
+Play는 국가별 월간 설치 파일을 읽는다. 공식 안내는 열 이름을 `Package Name`으로 적지만 실제 파일은 `Package name`이다. 파일의 generation을 고정하고 CRC32C를 검증한다. 전체 합계 파일을 함께 합산하지 않는다. API 연결이 없는 공식 파일은 `POST /api/admin/analytics/import-play-report`로 원본 base64·SHA256·공식 gs 경로·generation·processingDate를 제공한다. 관리자 토큰과 기존 identity의 공식 파일 메타데이터 읽기 권한이 필요하며 앱/계정/패키지/월/설정/해시/generation/크기/CRC32C가 다르면 거절한다. 임의 버전 숫자는 자동 수집의 기준값을 높이지 못한다. 응답은 runId와 처리 날짜 범위다.
 
 AdMob은 header·row·footer와 matchingRowCount·경고를 검사한다. micro 금액은 실제 통화 단위로 변환하며 응답률·표시율·eCPM은 원천 분자·분모로 계산한다. GA4 광고 수익과 더하지 않는다. 광고 소스별 mediation 보고는 네트워크 보고와 서로 다른 범위이며 네트워크 자료로 광고 소스별 수치를 만들어내지 않는다.
 
@@ -24,10 +24,17 @@ AdMob은 header·row·footer와 matchingRowCount·경고를 검사한다. micro 
 
 ## 새 앱 연결과 누락 점검
 
-10:00 GA4 수집이 끝나면 이벤트가 들어오는데 수집하지 않는 GA4 속성과, App Store에 공개됐는데 분석 연결이 없는 앱을 찾아 “앱 지표 연결”로 알린다. 연결하면 다음 점검에서 해소된다. GA4 속성이 없는 앱, 검색어, AdMob, Android 품질 연결은 이 점검이 알리지 않는다.
+점검은 두 곳에서 한다. 연결하면 다음 점검에서 해소된다.
+
+- 10:00 GA4 수집 뒤: 이벤트가 들어오는데 수집하지 않는 GA4 속성과, App Store에 공개됐는데 분석 연결이 없는 앱을 “앱 지표 연결”로 알린다.
+- 08:00과 10:00 확장 지표 수집 뒤: 이번 달이나 지난달 설치 보고서가 있는데 연결이 없는 앱과, 스토어와 이어진 AdMob 앱 가운데 수집하지 않는 것을 “앱 스토어·광고 보고 연결”로 알린다. 새 앱의 기본 계정인 Seorilabs Studio는 백오피스에 없는 패키지도 알린다.
+
+GA4 속성이 없는 앱, 검색어, Android 품질 연결, 스토어와 잇지 않은 AdMob 앱은 알리지 않는다.
 
 - **GA4:** 속성에 일별 BigQuery 내보내기를 만든다. 관리 API로 만들었으면 게임 프로젝트에서 `firebase-measurement@system.gserviceaccount.com`에 `roles/bigquery.user`와 `roles/logging.logWriter`를 준다. 수집 계정(`shared/gcp/ga4-fleet-reader`)에 `roles/bigquery.dataViewer`와 `roles/bigquery.jobUser`를 준 뒤 중앙 설정의 `ga4`에 프로젝트와 데이터셋을 넣는다. 스토어 패키지를 바꿔 앱 스트림이 늘면 내보내기의 대상 스트림에도 추가한다. 내보내기는 켠 다음 날부터 확인한다.
   새 스트림을 내보내기에 추가하면 GA4 관리 변경 이력에서 BigQuery 연결 ID와 스트림이 처음 포함된 시각을 확인한다. [공급자 관측 API](FLEET_CONTROL_PLANE.md)에 앱의 저장소 ID, `provider: google-analytics`, `resourceType: ga4-bigquery-link`, `resourceId: properties/<propertyId>/bigQueryLinks/<linkId>`를 넣고 `payload: { "schemaVersion": 1, "streams": [{ "streamId": "<숫자 ID>", "firstLinkedAt": "<ISO 8601>", "changeEventId": "<변경 이력 ID>" }] }`를 기록한다. 재연결이 있었다면 최초 연결 시각을 확인한다.
+- **Google Play 설치:** 지표 보고 소스에 `play-reports` 연결을 추가한다. 계정에는 그 앱이 있는 개발자 계정의 bucket, 자료에는 패키지를 넣는다. 첫 파일은 첫 설치 뒤 며칠 지나 생긴다.
+- **AdMob:** AdMob 콘솔에서 앱을 스토어와 연결한다. 중앙 설정의 `ads`에 게시자, 앱 ID, 광고 단위를 넣고 플랫폼마다 `admob` 연결을 추가한다. iOS는 App Store 분석 연결이 먼저 있어야 한다. 동의가 풀리면 카탈로그 `shared/admob/reporting`에 적힌 계정으로 다시 동의하고 로컬 원본과 SealedSecret을 함께 바꾼다.
 - **App Store 분석:** App Store Connect에서 ONGOING과 ONE_TIME_SNAPSHOT 보고서 요청을 만들고, 지표 보고 소스에 연결을 추가한다.
 
 ## 수집과 발행
