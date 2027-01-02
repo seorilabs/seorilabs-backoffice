@@ -297,3 +297,15 @@ export async function computeRepoSeed(
     configSyncedAt: new Date(),
   };
 }
+
+/**
+ * 스토어 설정 파일이 없는 저장소의 식별자는 저장소 탐지가 빌드 파일에서 읽어 채운다.
+ * 이 목록 갱신이 값을 못 찾았다고 지우면 지표 연결이 끊기므로, 찾은 값만 쓴다.
+ */
+export function discoveredIdentity(seed: Pick<AppSeedData, "playPackage" | "iosBundle" | "aitAppName">) {
+  return {
+    playPackage: seed.playPackage || undefined,
+    iosBundle: seed.iosBundle || undefined,
+    aitAppName: seed.aitAppName || undefined,
+  };
+}
