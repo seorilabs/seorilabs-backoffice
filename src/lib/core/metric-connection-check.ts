@@ -83,17 +83,19 @@ export async function checkStoreReportConnections(now: Date, runId: string, port
   const apps = await connectionApps(now), today = metricDayOf(now);
   const months = [today, shiftMetricDay(`${today.slice(0, 7)}-01`, -1)].map((day) => day.slice(0, 7).replace("-", ""));
   const gaps: string[] = [], unverified: string[] = [];
+  let installPackages = 0;
   for (const { bucket, account, managed } of PLAY_REPORT_BUCKETS) {
     try {
       const packages = await ports.listPlayInstallPackages(bucket, months);
-      // 지난달 파일은 계정마다 늘 있다. 하나도 안 보이면 권한이나 저장소 이름이 바뀐 것이다.
-      if (!packages.length) throw new Error("PLAY_REPORTS_NOT_VISIBLE");
+      installPackages += packages.length;
       gaps.push(...playReportGaps(packages, managed, apps).map(({ app, packageName }) => app ? `${app.slug}: Google Play 설치 연결 없음(${bucket})` : `${packageName}: ${account} 계정에 있는데 백오피스에 등록되지 않음`));
     } catch (error) {
       console.error("[metric-connections] Play 보고서 목록 확인 실패", account, error instanceof Error ? error.message : error);
       unverified.push(`Google Play 보고서 목록 확인 실패(${account})`);
     }
   }
+  // 정리 중인 계정은 비어 있을 수 있지만 모든 계정이 비면 파일 이름이나 위치가 바뀐 것이다.
+  if (!installPackages && !unverified.length) unverified.push("Google Play 설치 보고서가 어느 계정에도 없음");
   try {
     const publishers = await ports.listAdmobPublisherIds();
     if (!publishers.length) throw new Error("ADMOB_ACCOUNT_NOT_VISIBLE");

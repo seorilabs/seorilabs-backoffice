@@ -83,9 +83,12 @@ async function main() {
   const onlyStore = { listPlayInstallPackages: async () => [store.playPackage!] };
   const storeConnected = await checkStore(onlyStore);
   assert.deepEqual(storeConnected.gaps, []); assert.equal(storeConnected.status, "RECOVERED");
-  const storeFailed = await checkStore({ listPlayInstallPackages: async (bucket: string) => { if (bucket === studio) throw new Error("403"); return bucket.includes("rev") ? [] : [store.playPackage!]; }, listAdmobPublisherIds: async () => [] });
-  assert.deepEqual(storeFailed.unverified, ["Google Play 보고서 목록 확인 실패(Seorilabs Studio)", "Google Play 보고서 목록 확인 실패(Seolee Apps)", "AdMob 앱 목록 확인 실패"], "목록이 비면 누락 없음으로 보지 않습니다.");
+  const storeFailed = await checkStore({ listPlayInstallPackages: async (bucket: string) => { if (bucket === studio) throw new Error("403"); return [store.playPackage!]; }, listAdmobPublisherIds: async () => [] });
+  assert.deepEqual(storeFailed.unverified, ["Google Play 보고서 목록 확인 실패(Seorilabs Studio)", "AdMob 앱 목록 확인 실패"]);
   assert.equal(storeFailed.status, "OPEN");
+  const quietAccount = await checkStore({ listPlayInstallPackages: async (bucket: string) => bucket === studio ? [store.playPackage!] : [] });
+  assert.deepEqual(quietAccount.unverified, [], "설치가 없는 계정은 장애가 아닙니다."); assert.equal(quietAccount.status, "RECOVERED");
+  assert.deepEqual((await checkStore({ listPlayInstallPackages: async () => [] })).unverified, ["Google Play 설치 보고서가 어느 계정에도 없음"]);
   console.log(JSON.stringify({ ok: true, cases: sequence, fixtureOnly: true }));
 }
 
