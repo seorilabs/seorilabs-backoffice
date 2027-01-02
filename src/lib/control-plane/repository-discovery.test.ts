@@ -285,6 +285,47 @@ test("nullable source identity는 exact market application ExternalBinding으로
   }]), { status: "IDENTITY_CONFLICT" });
 });
 
+test("네이티브 폴더가 없는 Expo 앱은 app.config.ts에서 Android와 iOS 식별자를 읽는다", async () => {
+  const files = {
+    "package.json": JSON.stringify({ name: "expo-root", packageManager: "pnpm@11.3.0" }),
+    "apps/mobile/package.json": JSON.stringify({ name: "expo-mobile", dependencies: { expo: "~58.1.0", "react-native": "0.88.1" } }),
+    "apps/mobile/app.config.ts": [
+      'const ANDROID_PACKAGE = process.env.EXPO_PUBLIC_ANDROID_PACKAGE || "com.seorilabs.sample";',
+      'const config: ExpoConfig = { android: { package: ANDROID_PACKAGE, blockedPermissions: ["android.permission.RECORD_AUDIO"] },',
+      '  ios: { bundleIdentifier: "com.seorilabs.sample.ios" } };',
+    ].join("\n"),
+    "pnpm-lock.yaml": "lockfileVersion: '9.0'\n",
+  };
+  const discover = (changed: Record<string, string>) => {
+    const all = { ...files, ...changed };
+    return discoverRepository(snapshot(Object.keys(all)), sourceReader(all));
+  };
+  const result = await discover({});
+  assert.equal(result.status, "ACTIVE");
+  if (result.status !== "ACTIVE") return;
+  assert.deepEqual(result.workflowCaller, { profile: "react-native", packageManager: "pnpm", workingDirectory: "apps/mobile" });
+  assert.deepEqual(result.buildTargets.map(({ targetKey, market, packageId, bundleId }) => ({ targetKey, market, packageId, bundleId })), [
+    { targetKey: "android", market: "google-play", packageId: "com.seorilabs.sample", bundleId: null },
+    { targetKey: "ios", market: "app-store", packageId: null, bundleId: "com.seorilabs.sample.ios" },
+  ]);
+  assert.ok(result.sourceMetadata.some((source) => source.path === "apps/mobile/app.config.ts"), "근거 파일을 기록한다");
+
+  // 네이티브 폴더가 있으면 그 값만 쓴다.
+  const native = await discover({ "apps/mobile/android/app/build.gradle": 'android { defaultConfig { applicationId "com.seorilabs.native" } }' });
+  assert.equal(native.status, "ACTIVE");
+  if (native.status === "ACTIVE") assert.deepEqual(native.buildTargets.map((target) => target.packageId), ["com.seorilabs.native"]);
+  // 값을 확정할 수 없으면 추측하지 않는다.
+  const dynamic = await discover({ "apps/mobile/app.config.ts": "export default { android: { package: resolvePackage() } };" });
+  assert.equal(dynamic.status, "NEEDS_INPUT");
+  const ambiguous = await discover({ "apps/mobile/app.config.ts": 'export default dev ? { android: { package: "com.seorilabs.dev" } } : { android: { package: "com.seorilabs.sample" } };' });
+  assert.equal(ambiguous.status, "NEEDS_INPUT");
+  if (ambiguous.status === "NEEDS_INPUT") assert.equal(ambiguous.reasonCode, "BUILD_IDENTITY_AMBIGUOUS");
+  // Expo가 아니면 같은 이름의 파일을 믿지 않는다.
+  const plain = await discover({ "apps/mobile/package.json": JSON.stringify({ name: "plain-mobile", dependencies: { "react-native": "0.88.1" } }) });
+  assert.equal(plain.status, "NEEDS_INPUT");
+  if (plain.status === "NEEDS_INPUT") assert.equal(plain.reasonCode, "BUILD_TARGET_MISSING");
+});
+
 test("RN monorepo의 exact package manager, workingDirectory와 세 market target을 탐지한다", async () => {
   const canary = "discovery-secret-canary-must-not-persist";
   const files = {

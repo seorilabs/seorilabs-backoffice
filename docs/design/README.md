@@ -2,6 +2,7 @@
 
 | 날짜 | 설계와 승인 | 실행 |
 | --- | --- | --- |
+| 2027-01-03 | [Expo 앱의 빌드 대상 탐지](2027-01-03-expo-discovery/design.md) — 사용자 “지정해라.”, L1 개발 환경과 운영 배포 | [#635](https://github.com/seorilabs/seorilabs-backoffice/issues/635) |
 | 2027-01-03 | [보고서 저장 메모리](2027-01-03-report-save-memory/design.md) — #632에서 생긴 정정 작업과 웹의 메모리 초과 수정, L1 개발 환경과 운영 배포 | [#633](https://github.com/seorilabs/seorilabs-backoffice/issues/633) |
 | 2027-01-02 | [Google Play 설치 수와 AdMob 광고 지표 수집 v1](2027-01-02-play-installs-and-admob/design.md) — 사용자 “Google play 설치수 Admob 연결은 진행하자”, 실제 파일 형식 수정과 누락 알림, L1 서비스 검증과 운영 배포 | [#631](https://github.com/seorilabs/seorilabs-backoffice/issues/631) |
 | 2027-01-01 | [GCP 월 예산 경고 기준 낮추기 v1](2027-01-01-gcp-budget-threshold/design.md) — 사용자 “1번 진행해”, 20,000원에서 10,000원으로, L1 서비스 검증과 운영 배포 | [#629](https://github.com/seorilabs/seorilabs-backoffice/issues/629) |

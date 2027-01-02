@@ -537,6 +537,7 @@ provider account/app/source/config/artifact 문자열을 스스로 지어 외부
 
 DiscoveryObservation의 `workflowCaller` 필드명은 `profile`, `packageManager`, `workingDirectory`다.
 profile은 `react-native | capacitor | ait-web | godot`이고 workingDirectory는 repository 상대 경로만 허용한다.
+네이티브 폴더가 없는 Expo 앱은 `app.config.ts`에 문자열로 적은 Android 패키지와 iOS 번들 ID를 빌드 대상으로 읽는다.
 JS profile은 packageManager를 `npm | pnpm`으로 확정해야 하며, 자체 package manager 계약이 없는 Godot은
 반드시 `null`이다. Capacitor는 `@capacitor/core`, AIT web은 `@apps-in-toss/web-framework` exact package fact로
 탐지하며 여러 product 후보가 남으면 하나를 추측하지 않는다.

@@ -810,6 +810,20 @@ function parsePackageIds(texts: readonly string[], pattern: RegExp): string[] {
   return [...values].sort();
 }
 
+/**
+ * Expo 앱은 네이티브 폴더를 저장소에 두지 않고 빌드할 때 만든다. 식별자는 app.config.ts에 적은
+ * 문자열이나, 그 값이 가리키는 상수의 기본 문자열만 읽는다. 함수로 만드는 값은 추측하지 않는다.
+ */
+function parseExpoAppIds(text: string, key: "package" | "bundleIdentifier"): string[] {
+  const constants = new Map([...text.matchAll(
+    /\bconst\s+([A-Za-z_$][\w$]*)\s*=\s*(?:process\.env\.\w+\s*(?:\|\||\?\?)\s*)?["']([^"']+)["']/g,
+  )].map((match) => [match[1], match[2]]));
+  const values = [...text.matchAll(new RegExp(`\\b${key}\\s*:\\s*(?:["']([^"']+)["']|([A-Za-z_$][\\w$]*)\\s*[,}\\n])`, "g"))]
+    .map((match) => match[1] ?? constants.get(match[2]))
+    .filter((value): value is string => value !== undefined && PACKAGE_ID.test(value));
+  return [...new Set(values)].sort();
+}
+
 function parseXcodeSettingValues(texts: readonly string[], setting: string): string[] {
   const values = new Set<string>();
   const escaped = setting.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -1365,21 +1379,31 @@ export async function discoverRepository(
       && /\.xcodeproj\/project\.pbxproj$/.test(path)
       && path.split("/").length <= iosPrefix.split("/").length + 3
     );
-    buildSourcePaths.push(...androidPaths, ...iosPaths);
+    const expoConfigPath = pathIn(candidate.workingDirectory, "app.config.ts");
+    const candidatePackage = packages.find((entry) => entry.path === candidate.markerPath);
+    const expoConfigPaths = androidPaths.length + iosPaths.length === 0
+      && typeof (candidatePackage?.dependencies.expo ?? candidatePackage?.devDependencies.expo) === "string"
+      && pathSet.has(expoConfigPath)
+      ? [expoConfigPath]
+      : [];
+    buildSourcePaths.push(...androidPaths, ...iosPaths, ...expoConfigPaths);
     const buildReadError = await readPaths(buildSourcePaths);
     if (buildReadError) return needsInput(snapshot, buildReadError, candidates, sourceMetadata);
-    const androidIds = parsePackageIds(
+    const expoIds = (key: "package" | "bundleIdentifier") => (
+      expoConfigPaths.flatMap((path) => parseExpoAppIds(texts.get(path)!, key))
+    );
+    const androidIds = expoConfigPaths.length > 0 ? expoIds("package") : parsePackageIds(
       androidPaths.map((path) => texts.get(path)!),
       /\bapplicationId\s*(?:=\s*)?["']([^"']+)["']/g,
     );
-    const iosIds = parsePackageIds(
+    const iosIds = expoConfigPaths.length > 0 ? expoIds("bundleIdentifier") : parsePackageIds(
       iosPaths.map((path) => texts.get(path)!),
       /\bPRODUCT_BUNDLE_IDENTIFIER\s*=\s*([^;]+);/g,
     );
     if (androidIds.length > 1 || iosIds.length > 1) {
       return needsInput(snapshot, "BUILD_IDENTITY_AMBIGUOUS", candidates, sourceMetadata);
     }
-    if (androidPaths.length > 0) {
+    if (androidPaths.length > 0 || (expoConfigPaths.length > 0 && androidIds.length > 0)) {
       buildTargets.push({
         targetKey: "android",
         stack,
@@ -1389,7 +1413,7 @@ export async function discoverRepository(
         configuration: null,
       });
     }
-    if (iosPaths.length > 0) {
+    if (iosPaths.length > 0 || (expoConfigPaths.length > 0 && iosIds.length > 0)) {
       buildTargets.push({
         targetKey: "ios",
         stack,
