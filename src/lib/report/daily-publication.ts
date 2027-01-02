@@ -61,10 +61,11 @@ function weeklyReportSummary(trend: Awaited<ReturnType<typeof orgTrendSeries>>, 
 export async function prepareDailyReport(now = new Date(), refDate?: string) {
   const schedule = dailyReportSchedule(refDate ? metricDayStart(shiftMetricDay(refDate, 1)) : now), date = toDbDay(schedule.refDate);
   if (now < schedule.cutoffAt) throw new Error("REPORT_BEFORE_CUTOFF");
-  const existing = await prisma.orgReportPreparation.findUnique({ where: { date } });
+  const existing = await prisma.orgReportPreparation.findUnique({ where: { date }, select: { id: true, enrichedAt: true, publishedVersion: true } });
   if (existing) {
     if (!existing.enrichedAt && existing.publishedVersion === null) {
-      const doc = parseOrgReportDocument(existing.document);
+      const { document } = await prisma.orgReportPreparation.findUniqueOrThrow({ where: { id: existing.id }, select: { document: true } });
+      const doc = parseOrgReportDocument(document);
       const attachment = doc ? await dailyReportImage(doc).catch(() => null) : null;
       if (attachment) await prisma.orgReportPreparation.updateMany({ where: { id: existing.id, enrichedAt: null, publishedVersion: null }, data: { attachment: attachment as unknown as Prisma.InputJsonObject } });
     }
