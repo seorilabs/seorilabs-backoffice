@@ -1,5 +1,5 @@
 "use client";
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import type { ProviderSeries } from "@/lib/analytics/report-query";
 import { METRIC_DICTIONARY } from "@/lib/analytics/unified-metrics";
 import { metricDayWindow } from "@/lib/analytics/metric-day";
@@ -25,16 +25,25 @@ export function ProviderMetrics({ series }: { series: ProviderSeries[] }) {
     </>}
   </section>;
 }
+/** 지표가 수백 개라 본문까지 미리 그리면 페이지가 수십 MB가 된다. 처음 펼칠 때 그린다. */
 function Series({ series }: { series: ProviderSeries }) {
+  const ref = useRef<HTMLDetailsElement>(null), [opened, setOpened] = useState(false);
+  // 화면이 연결되기 전에 먼저 펼친 경우를 놓치지 않는다.
+  useEffect(() => { if (ref.current?.open) setOpened(true); }, []);
+  const latest = series.points.at(-1)!;
+  return <details ref={ref} className="rounded-lg border border-neutral-200" onToggle={() => setOpened(true)}>
+    <summary className="cursor-pointer px-3 py-3 text-sm"><b>{series.appName} · {METRIC_DICTIONARY[series.metric].label}{series.segment ? ` · ${series.segment}` : ""}</b><span className="ml-2">{number(latest.value)} {series.currency ?? series.unit}</span><span className="ml-2 text-xs text-neutral-600">{latest.day} · {series.timeZone} · {statusLabel[latest.valueStatus]}</span></summary>
+    {opened && <SeriesDetail series={series} />}
+  </details>;
+}
+export function SeriesDetail({ series }: { series: ProviderSeries }) {
   const [dimension, setDimension] = useState("");
   const latest = series.points.at(-1)!, assessed = series.points.find((point) => point.day === series.assessmentDay), definition = METRIC_DICTIONARY[series.metric], unit = series.currency ?? series.unit;
   const dimensions = [...new Set(series.dimensions.flatMap((row) => Object.keys(row.labels)))];
   const days = metricDayWindow(latest.day, 28), values = days.map((day) => series.points.find((point) => point.day === day)?.value ?? null);
   const present = values.filter((value): value is number => value !== null), min = Math.min(0, ...present), max = Math.max(1, ...present);
   const x = (index: number) => 52 + index * 600 / 27, y = (value: number) => 160 - (value - min) * 130 / (max - min);
-  return <details className="rounded-lg border border-neutral-200">
-    <summary className="cursor-pointer px-3 py-3 text-sm"><b>{series.appName} · {definition.label}{series.segment ? ` · ${series.segment}` : ""}</b><span className="ml-2">{number(latest.value)} {unit}</span><span className="ml-2 text-xs text-neutral-600">{latest.day} · {series.timeZone} · {statusLabel[latest.valueStatus]}</span></summary>
-    <div className="space-y-3 border-t p-3 text-xs text-neutral-600">
+  return <div className="space-y-3 border-t p-3 text-xs text-neutral-600">
       <p>{series.definition} · {series.source} · {series.reportType} · 계정 {series.account}</p>
       <p>판단 기준일 {series.assessmentDay ?? "분석 가능한 자료 없음"} · 판단: {({ insufficient: "비교 근거 부족", flat: "기준을 넘는 변화 없음", observing: "연속 관측 대기", highlight: "좋아진 점", lowlight: "나빠진 점" })[series.verdict]} · {assessed?.numerator !== null && assessed?.numerator !== undefined ? `분자 ${number(assessed.numerator)} / 분모 ${number(assessed.denominator)}` : "비율 분모 해당 없음"}</p>
       <p>최근 4주 같은 요일: {series.weekdayBaseline === null ? `${series.weekdayObservations}/4일 확보 · 비교 보류` : `중앙값 ${number(series.weekdayBaseline)} ${unit}`}</p>
@@ -45,9 +54,8 @@ function Series({ series }: { series: ProviderSeries }) {
         {values.map((value, index) => value === null ? null : <circle key={index} cx={x(index)} cy={y(value)} r="2" fill="#2563eb"><title>{`${days[index]}: ${number(value)} ${unit}`}</title></circle>)}
         <text x="52" y="194" fontSize="11">{days[0]}</text><text x="570" y="194" fontSize="11">{latest.day}</text>
       </svg>
-      <details><summary className="cursor-pointer underline">날짜별 수치·원천·표본</summary><div className="overflow-x-auto"><table className="w-full min-w-[600px] text-left"><caption className="sr-only">날짜별 원천 근거</caption><thead><tr><th>기준일</th><th>값({unit})</th><th>분자/분모</th><th>상태</th><th>원천</th></tr></thead><tbody>{series.points.map((point) => <tr className="border-b" key={point.day}><td className="py-2">{point.day}</td><td>{number(point.value)}</td><td>{number(point.numerator)} / {number(point.denominator)}</td><td>{point.state === "empty" ? "확인된 0" : sourceStateLabel(point.state)} · {statusLabel[point.valueStatus]}</td><td><a className="underline" href={point.sourceUri} target="_blank" rel="noreferrer">공식 출처</a><p className="break-all">SHA256 {point.sourceHash}</p><p className="break-all">실행 {point.runId}</p></td></tr>)}</tbody></table></div></details>
+      <details><summary className="cursor-pointer underline">날짜별 수치·원천·표본</summary><div className="overflow-x-auto"><table className="w-full min-w-[600px] text-left"><caption className="sr-only">날짜별 원천 근거</caption><thead><tr><th>기준일</th><th>값({unit})</th><th>분자/분모</th><th>상태</th><th>원천</th></tr></thead><tbody>{series.points.map((point) => { const origin = series.origins[point.origin]; return <tr className="border-b" key={point.day}><td className="py-2">{point.day}</td><td>{number(point.value)}</td><td>{number(point.numerator)} / {number(point.denominator)}</td><td>{point.state === "empty" ? "확인된 0" : sourceStateLabel(point.state)} · {statusLabel[point.valueStatus]}</td><td><a className="underline" href={origin.sourceUri} target="_blank" rel="noreferrer">공식 출처</a><p className="break-all">SHA256 {origin.sourceHash}</p><p className="break-all">실행 {origin.runId}</p></td></tr>; })}</tbody></table></div></details>
       <label>차원 <select className="ml-2 rounded border p-2" value={dimension} onChange={(event) => setDimension(event.target.value)}><option value="">원천 행 전체</option>{dimensions.map((name) => <option key={name}>{name}</option>)}</select></label>
       <details><summary className="cursor-pointer underline">최신 기준일의 국가·버전·유입·광고 형식 원천 행 ({series.dimensions.length}개 · 최대 200행 표시, 전체는 수집 원본 보존)</summary><div className="max-h-80 overflow-auto"><table className="w-full text-left"><caption className="sr-only">최신 기준일의 원천 차원</caption><thead><tr><th>차원</th><th>값({unit})</th><th>수집 상태</th></tr></thead><tbody>{series.dimensions.map((row, index) => <tr className="border-b" key={index}><td className="py-2">{Object.entries(row.labels).filter(([key]) => !dimension || key === dimension).map(([key, value]) => `${key}: ${value}`).join(" · ") || "전체"}</td><td>{number(row.value)}</td><td>{row.state === "empty" ? "확인된 0" : sourceStateLabel(row.state)}</td></tr>)}</tbody></table></div></details>
-    </div>
-  </details>;
+    </div>;
 }

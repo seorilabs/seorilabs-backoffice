@@ -53,7 +53,7 @@ function reportFacts(doc: OrgReportDocument) {
     referrers: [...doc.referrers].sort((a, b) => a.dimension < b.dimension ? -1 : a.dimension > b.dimension ? 1 : 0),
     cohorts: doc.edition?.cohorts,
     costs: doc.costs ? { month: doc.costs.month, figures: doc.costs.figures, summaryLines: doc.costs.summaryLines, warnings: doc.costs.warnings } : null,
-    providerMetrics: doc.edition?.providerMetrics.map((series) => ({ ...series, points: series.points.map((point) => ({ ...point, runId: undefined, sourceHash: undefined, sourceUri: undefined, configRevisionId: undefined })) })),
+    providerMetrics: doc.edition?.providerMetrics.map((series) => ({ ...series, origins: undefined, points: series.points.map((point) => ({ ...point, origin: undefined })) })),
     // 수집이 끝난 앱인토스의 상태는 새로 계산하지 않으므로 정정 사유가 아니다.
     sources: doc.edition?.sources.filter((row) => !isConsoleSource(row)).map(({ slug, source, reportType, account, state, dataThrough }) => ({ slug, source, reportType, account, state, dataThrough: dataThrough && dataThrough > doc.refDate ? doc.refDate : dataThrough })),
     actions: doc.edition?.actions,
