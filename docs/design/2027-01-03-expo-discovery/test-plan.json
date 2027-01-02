@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "level": "L1",
   "baseline": "112e644efd8d89ae902827d66245545c666389f1",
-  "changedFeatures": ["fleet-configuration-revisions"],
+  "changedFeatures": ["fleet-discovery-and-classification"],
   "environments": ["dev"],
   "redesign": false,
   "foundationRerun": false,
