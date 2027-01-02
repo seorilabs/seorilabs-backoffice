@@ -442,7 +442,6 @@ export const admobConfigSchema = z.object({
 }).strict().superRefine((ads, context) => {
   const publisher = ads.publisherId.slice("pub-".length);
   const seenPlatforms = new Set<string>();
-  const seenApplicationIds = new Set<string>();
   const seenAdUnitIds = new Set<string>();
   ads.platforms.forEach((platform, platformIndex) => {
     if (seenPlatforms.has(platform.platform)) {
@@ -453,14 +452,6 @@ export const admobConfigSchema = z.object({
       });
     }
     seenPlatforms.add(platform.platform);
-    if (seenApplicationIds.has(platform.applicationId)) {
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["platforms", platformIndex, "applicationId"],
-        message: "동일 package 또는 bundle ID를 중복 선언할 수 없습니다.",
-      });
-    }
-    seenApplicationIds.add(platform.applicationId);
     if (!platform.admobAppId.startsWith(`ca-app-pub-${publisher}~`)) {
       context.addIssue({
         code: z.ZodIssueCode.custom,

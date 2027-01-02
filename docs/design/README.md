@@ -2,6 +2,7 @@
 
 | 날짜 | 설계와 승인 | 실행 |
 | --- | --- | --- |
+| 2027-01-02 | [Google Play 설치 수와 AdMob 광고 지표 수집 v1](2027-01-02-play-installs-and-admob/design.md) — 사용자 “Google play 설치수 Admob 연결은 진행하자”, 실제 파일 형식 수정과 누락 알림, L1 서비스 검증과 운영 배포 | [#631](https://github.com/seorilabs/seorilabs-backoffice/issues/631) |
 | 2027-01-01 | [GCP 월 예산 경고 기준 낮추기 v1](2027-01-01-gcp-budget-threshold/design.md) — 사용자 “1번 진행해”, 20,000원에서 10,000원으로, L1 서비스 검증과 운영 배포 | [#629](https://github.com/seorilabs/seorilabs-backoffice/issues/629) |
 | 2026-12-29 | [사용하지 않는 마켓과 설정 자동 갱신 v1](2026-12-29-disabled-market-rebase/design.md) — 사용자 “넣어”, 꺼 둔 마켓을 빌드 대상 비교에서 제외, L1 서비스 검증과 운영 배포 | [#627](https://github.com/seorilabs/seorilabs-backoffice/issues/627) |
 | 2026-12-25 | [스토어 공식 공지 수집 종료 v1](2026-12-25-retire-official-feeds/design.md) — 사용자 “없애고 배포도 하자.”, 기존 설정 버전은 계속 읽음, L3 전체 회귀와 운영 배포 | [#625](https://github.com/seorilabs/seorilabs-backoffice/issues/625) |

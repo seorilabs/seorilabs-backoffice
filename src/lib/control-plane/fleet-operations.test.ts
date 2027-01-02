@@ -173,6 +173,12 @@ test("AdMob 계약은 publisher 불일치, 형식 오류, 중복과 비밀 필�
   invalid.forEach((candidate) => assert.equal(configRevisionPayloadSchema.safeParse(payload(candidate)).success, false));
 });
 
+test("Android와 iOS가 같은 앱 ID를 써도 AdMob 설정을 받는다", () => {
+  const sameId = { ...ads, platforms: [ads.platforms[0], { ...ads.platforms[1], applicationId: ads.platforms[0].applicationId }] };
+  assert.equal(configRevisionPayloadSchema.safeParse({ schemaVersion: 1, markets: [], ads: sameId }).success, true);
+  assert.equal(configRevisionPayloadSchema.safeParse({ schemaVersion: 1, markets: [], ads: { ...ads, platforms: [ads.platforms[0], ads.platforms[0]] } }).success, false);
+});
+
 test("dependency audit 예외는 승인된 저장소의 두 build-only source와 정렬된 advisory만 허용한다", () => {
   const payload = {
     schemaVersion: 1 as const,

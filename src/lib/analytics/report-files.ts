@@ -79,7 +79,8 @@ export function appleReportRows(reportType: string, records: Record<string, stri
 export function playInstallRows(records: Record<string, string>[], packageName: string): DatedMetricRow[] {
   const fields: Record<string, UnifiedMetricKey> = { "Daily Device Installs": "device_installs", "Daily Device Uninstalls": "device_uninstalls", "Daily User Installs": "user_installs", "Daily User Uninstalls": "user_uninstalls" };
   return records.flatMap((record) => {
-    if (record["Package Name"] !== packageName) throw new Error("REPORT_APP_MISMATCH");
+    // 공식 안내는 Package Name이지만 실제 파일의 열 이름은 Package name이다.
+    if ((record["Package name"] ?? record["Package Name"]) !== packageName) throw new Error("REPORT_APP_MISMATCH");
     const day = parseMetricDay(record.Date);
     if (!day) throw new Error("REPORT_DATE_INVALID");
     const present = Object.entries(fields).filter(([column]) => column in record);

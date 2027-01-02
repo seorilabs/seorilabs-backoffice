@@ -28,6 +28,14 @@ test("공식 파일에서 빈 값과 확인된 0·UTF16·따옴표를 보존한�
   assert.equal(parseReportFile(Buffer.from('A,B\n"line\nline","a""b"\n'), ",")[0].B, 'a"b');
   assert.throws(() => parseReportFile(Buffer.from('A, A\nx,y\n'), ","));
 });
+test("Google Play가 실제로 내려주는 설치 파일의 열 이름을 읽는다", () => {
+  // 공식 안내는 Package Name, 실제 월별 파일은 Package name이다.
+  const csv = "Date,Package name,Country,Daily Device Installs,Daily Device Uninstalls,Daily Device Upgrades,Total User Installs,Daily User Installs,Daily User Uninstalls,Active Device Installs,Install events,Update events,Uninstall events\n2026-12-01,com.example.app,KR,8,0,0,0,7,14,553,9,120,14\n";
+  const records = parseReportFile(Buffer.concat([Buffer.from([255,254]), Buffer.from(csv, "utf16le")]), ",");
+  assert.deepEqual(playInstallRows(records, "com.example.app").map((cell) => [cell.row.metric, cell.row.value, cell.row.dimensions]),
+    [["device_installs", 8, { Country: "KR" }], ["device_uninstalls", 0, { Country: "KR" }], ["user_installs", 7, { Country: "KR" }], ["user_uninstalls", 14, { Country: "KR" }]]);
+  assert.throws(() => playInstallRows(records, "com.example.other"), /REPORT_APP_MISMATCH/);
+});
 test("Apple 대상·필수 열을 검증하고 설치와 다운로드를 분리한다", () => {
   const record = { Date: "2026-10-15", "App Apple Identifier": "123", Counts: "0" };
   assert.equal(appleReportRows("App Downloads Standard", [record], "123", "2026-10-18")[0].row.metric, "store_downloads");
