@@ -20,6 +20,13 @@ import { reportCohorts } from "./cohorts";
 import { providerMetricSeries } from "@/lib/analytics/report-query";
 import { metricDayWindow } from "@/lib/analytics/metric-day";
 
+/** 준비본 저장. 본문은 saveOrgReport와 같은 이유로 문자열 한 번에 쓴다. */
+export async function savePreparation(db: Prisma.TransactionClient, doc: OrgReportDocument, preparedAt: Date) {
+  const row = await db.orgReportPreparation.create({ data: { date: toDbDay(doc.refDate), document: {}, preparedAt }, select: { id: true } });
+  await db.$executeRaw`UPDATE org_report_preparation SET document = ${JSON.stringify(doc)} WHERE id = ${row.id}`;
+  return row;
+}
+
 /** 이미 발행한 날을 다시 계산할 때는 published를 넘겨, 수집이 끝난 앱인토스 값을 발행본 그대로 둔다. */
 async function freezeDailyReport(now: Date, refDate: string, db: Prisma.TransactionClient, published?: OrgReportDocument) {
   const schedule = dailyReportSchedule(metricDayStart(shiftMetricDay(refDate, 1)));
@@ -54,20 +61,21 @@ function weeklyReportSummary(trend: Awaited<ReturnType<typeof orgTrendSeries>>, 
 export async function prepareDailyReport(now = new Date(), refDate?: string) {
   const schedule = dailyReportSchedule(refDate ? metricDayStart(shiftMetricDay(refDate, 1)) : now), date = toDbDay(schedule.refDate);
   if (now < schedule.cutoffAt) throw new Error("REPORT_BEFORE_CUTOFF");
-  const existing = await prisma.orgReportPreparation.findUnique({ where: { date } });
+  const existing = await prisma.orgReportPreparation.findUnique({ where: { date }, select: { id: true, enrichedAt: true, publishedVersion: true } });
   if (existing) {
     if (!existing.enrichedAt && existing.publishedVersion === null) {
-      const doc = parseOrgReportDocument(existing.document);
+      const { document } = await prisma.orgReportPreparation.findUniqueOrThrow({ where: { id: existing.id }, select: { document: true } });
+      const doc = parseOrgReportDocument(document);
       const attachment = doc ? await dailyReportImage(doc).catch(() => null) : null;
       if (attachment) await prisma.orgReportPreparation.updateMany({ where: { id: existing.id, enrichedAt: null, publishedVersion: null }, data: { attachment: attachment as unknown as Prisma.InputJsonObject } });
     }
     return { preparationId: existing.id, refDate: schedule.refDate, reused: true };
   }
   const prepared = await retryPrismaConflict(() => prisma.$transaction(async (db) => {
-    const raced = await db.orgReportPreparation.findUnique({ where: { date } });
+    const raced = await db.orgReportPreparation.findUnique({ where: { date }, select: { id: true } });
     if (raced) return { row: raced, doc: null, data: null };
     const { data, doc } = await freezeDailyReport(now, schedule.refDate, db);
-    const row = await db.orgReportPreparation.create({ data: { date, document: doc as unknown as Prisma.InputJsonObject, preparedAt: now } });
+    const row = await savePreparation(db, doc, now);
     return { row, doc, data };
   }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 120_000 }));
   if (!prepared.doc || !prepared.data) return { preparationId: prepared.row.id, refDate: schedule.refDate, reused: true };
@@ -120,22 +128,22 @@ export async function publishDailyReport(now = new Date(), refDate?: string) {
   if (now < schedule.dueAt) throw new Error("REPORT_BEFORE_PUBLICATION");
   // 대체 고정은 별도 일관된 snapshot에서 수행한다. 발행 transaction은 준비본만 읽는다.
   await retryPrismaConflict(() => prisma.$transaction(async (db) => {
-    const prepared = await db.orgReportPreparation.findUnique({ where: { date: toDbDay(schedule.refDate) } });
+    const prepared = await db.orgReportPreparation.findUnique({ where: { date: toDbDay(schedule.refDate) }, select: { publishedVersion: true } });
     const previous = await db.orgReportDaily.findUnique({ where: { date: toDbDay(schedule.refDate) } });
     if (parseOrgReportDocument(previous?.report)?.published && prepared?.publishedVersion == null) throw new Error("REPORT_ALREADY_PUBLISHED");
     if (prepared) return;
     const { doc } = await freezeDailyReport(now, schedule.refDate, db);
-    await db.orgReportPreparation.create({ data: { date: toDbDay(schedule.refDate), document: doc as unknown as Prisma.InputJsonObject, preparedAt: now } });
+    await savePreparation(db, doc, now);
   }, { timeout: 120_000, isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead }));
   return retryPrismaConflict(() => prisma.$transaction(async (db) => {
-    let preparation = await db.orgReportPreparation.findUniqueOrThrow({ where: { date: toDbDay(schedule.refDate) } });
-    if (preparation.publishedVersion !== null) return { preparationId: preparation.id, refDate: schedule.refDate, version: preparation.publishedVersion, reused: true };
-    const claim = await db.orgReportPreparation.updateMany({ where: { id: preparation.id, publishedVersion: null }, data: { publishedVersion: 0 } });
+    const pending = await db.orgReportPreparation.findUniqueOrThrow({ where: { date: toDbDay(schedule.refDate) }, select: { id: true, publishedVersion: true } });
+    if (pending.publishedVersion !== null) return { preparationId: pending.id, refDate: schedule.refDate, version: pending.publishedVersion, reused: true };
+    const claim = await db.orgReportPreparation.updateMany({ where: { id: pending.id, publishedVersion: null }, data: { publishedVersion: 0 } });
     if (!claim.count) {
-      const current = await db.orgReportPreparation.findUniqueOrThrow({ where: { id: preparation.id } });
+      const current = await db.orgReportPreparation.findUniqueOrThrow({ where: { id: pending.id }, select: { id: true, publishedVersion: true } });
       return { preparationId: current.id, refDate: schedule.refDate, version: current.publishedVersion, reused: true };
     }
-    preparation = await db.orgReportPreparation.findUniqueOrThrow({ where: { id: preparation.id } });
+    const preparation = await db.orgReportPreparation.findUniqueOrThrow({ where: { id: pending.id } });
     const doc = parseOrgReportDocument(preparation.document);
     if (!doc?.edition) throw new Error("REPORT_PREPARATION_INVALID");
     const enriched = preparation.enrichment as { narrative?: string; narrativeMeta?: OrgReportDocument["narrativeMeta"]; costs?: OrgReportDocument["costs"] } | null;
@@ -153,7 +161,7 @@ export async function publishDailyReport(now = new Date(), refDate?: string) {
         ...(url ? { components: [{ type: 1, components: [{ type: 2, style: 5, label: `전체 보고서 v${version}`, url }] }] } : {}),
       }, destinations: notificationDestinations(["metric-insights"]) }, db);
     await requeueNotification(eventId, db);
-    await db.orgReportPreparation.update({ where: { id: preparation.id }, data: { publishedVersion: version } });
+    await db.orgReportPreparation.update({ where: { id: preparation.id }, data: { publishedVersion: version }, select: { id: true } });
     return { preparationId: preparation.id, refDate: doc.refDate, version, eventId, reused: false };
   }, { timeout: 30_000, isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted }));
 }

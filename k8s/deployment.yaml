@@ -70,6 +70,9 @@ spec:
             # 일부 외부 API가 AAAA를 광고하지만 pod에 IPv6 egress가 없어 IPv4를 우선한다.
             - name: NODE_OPTIONS
               value: "--max-old-space-size=640 --dns-result-order=ipv4first --no-network-family-autoselection"
+            # 큰 보고서를 읽고 쓴 뒤 남는 메모리 조각을 줄인다.
+            - name: MALLOC_ARENA_MAX
+              value: "2"
             - name: HOME
               value: /tmp
             - name: CHECKPOINT_DISABLE

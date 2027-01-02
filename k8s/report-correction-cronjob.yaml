@@ -48,6 +48,8 @@ spec:
                 - { name: HOME, value: /tmp }
                 - { name: CHECKPOINT_DISABLE, value: "1" }
                 - { name: NODE_OPTIONS, value: "--dns-result-order=ipv4first --no-network-family-autoselection" }
+                # 큰 보고서를 읽고 쓴 뒤 남는 메모리 조각을 줄인다.
+                - { name: MALLOC_ARENA_MAX, value: "2" }
                 # 보고서 링크와 해설 생성은 웹과 같은 값을 쓴다.
                 - { name: AUTH_URL, value: "https://backoffice.vzyx.xyz" }
                 - { name: CHAT_LLM_PROVIDER, value: "anthropic" }

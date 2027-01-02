@@ -27,6 +27,19 @@ test("최신 잠정값은 유지하고 마지막 분석 가능 날짜로 판정�
   assert.equal(assessed.assessmentDay, "2026-10-14"); assert.equal(assessed.verdict, "highlight");
   assert.equal(assessed.points.at(-1)?.value, 999);
 });
+test("날짜마다 반복해 적은 옛 발행본의 원천 근거를 지표별 표 하나로 읽는다", () => {
+  const origin = (hash: string) => ({ sourceHash: hash, sourceUri: "https://admob.googleapis.com/v1/accounts/pub-1/networkReport", runId: "run", configRevisionId: "config" });
+  const point = (day: string) => ({ day, value: 1, numerator: null, denominator: null, state: "observed", valueStatus: "analyzable" });
+  const base = { appId: "app", appName: "앱", source: "admob", account: "pub-1", resource: "ca-app-pub-1~2", reportType: "network", timeZone: "America/Los_Angeles", metric: "ad_requests", currency: null, unit: "건", definition: "요청", dimensions: [], verdict: "insufficient" };
+  const legacy = { ...base, points: [{ ...point("2026-10-10"), ...origin("a") }, { ...point("2026-10-11"), ...origin("a") }, { ...point("2026-10-12"), ...origin("b") }] };
+  const parsed = providerSeriesSchema.parse(legacy);
+  assert.deepEqual(parsed.origins, [origin("a"), origin("b")]);
+  assert.deepEqual(parsed.points.map((one) => one.origin), [0, 0, 1]);
+  assert.deepEqual(providerSeriesSchema.parse(JSON.parse(JSON.stringify(parsed))), parsed, "새 형식은 그대로 읽는다");
+  assert.equal(legacy.points[0].sourceHash, "a", "저장된 원본 객체를 바꾸지 않는다");
+  assert.equal(providerSeriesSchema.safeParse({ ...parsed, origins: parsed.origins.slice(0, 1) }).success, false, "가리키는 근거가 없으면 거부한다");
+  assert.equal(providerSeriesSchema.safeParse({ ...base, points: [point("2026-10-10")] }).success, false, "근거 없는 옛 날짜도 거부한다");
+});
 test("AdMob 다른 스토어 앱으로 연결된 리소스는 보고서를 요청하기 전에 차단한다", async () => {
   const calls: string[] = [];
   await assert.rejects(readAdmob({ accountId: "pub-1", appId: "ca-app-pub-1~2", applicationId: "com.example.correct", timeZone: "America/Los_Angeles", start: "2026-10-15", end: "2026-10-16", processingDate: "2026-10-18" }, async (path) => {

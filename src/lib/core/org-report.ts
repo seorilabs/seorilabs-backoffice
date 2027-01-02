@@ -203,30 +203,38 @@ export async function saveOrgReport(
   doc: OrgReportDocument,
   db?: Prisma.TransactionClient,
 ): Promise<{ version: number }> {
-  const excerpt = excerptOf(doc);
+  const date = toDbDay(doc.refDate);
   const common = {
     schemaVersion: ORG_REPORT_SCHEMA_VERSION,
-    report: doc as unknown as Prisma.InputJsonValue,
     generatedAt: new Date(doc.generatedAt),
-    ...excerpt,
+    ...excerptOf(doc),
   };
   const save = async (tx: Prisma.TransactionClient) => {
-    const result = await tx.orgReportDaily.upsert({
-      where: { date: toDbDay(doc.refDate) },
-      create: { date: toDbDay(doc.refDate), ...common },
+    const { version } = await tx.orgReportDaily.upsert({
+      where: { date },
+      create: { date, report: {}, ...common },
       update: { version: { increment: 1 }, ...common },
       select: { version: true },
     });
+    // Prisma의 Json 인자는 엔진이 필드마다 풀어 10MiB 문서 하나에 약 600MiB를 쓴다.
+    // 본문은 문자열로 한 번만 보내고, 버전 보존본은 DB 안에서 복사한다.
+    await tx.$executeRaw`UPDATE org_report_daily SET report = ${JSON.stringify(doc)} WHERE date = ${date}`;
     await tx.orgReportRevision.create({
       data: {
-        date: toDbDay(doc.refDate),
-        version: result.version,
+        date,
+        version,
         schemaVersion: common.schemaVersion,
-        report: common.report,
+        report: {},
         generatedAt: common.generatedAt,
       },
+      select: { id: true },
     });
-    return result;
+    await tx.$executeRaw`
+      UPDATE org_report_revision revision
+      JOIN org_report_daily daily ON daily.date = revision.date AND daily.version = revision.version
+      SET revision.report = daily.report
+      WHERE revision.date = ${date} AND revision.version = ${version}`;
+    return { version };
   };
   return db ? save(db) : prisma.$transaction(save);
 }

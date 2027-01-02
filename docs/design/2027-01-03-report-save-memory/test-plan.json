@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "level": "L1",
+  "baseline": "0163132c16b589a0545f98e02a580be2828df15f",
+  "changedFeatures": ["metric-report-highlights-finance-liveops"],
+  "environments": ["dev"],
+  "redesign": false,
+  "foundationRerun": false,
+  "floorOverrides": [],
+  "release": { "markets": ["service"], "until": "public" }
+}

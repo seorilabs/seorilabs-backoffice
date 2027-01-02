@@ -6,16 +6,35 @@ import { metricReportPartitions } from "./report-batches";
 import { METRIC_DICTIONARY, unifiedMetricRowSchema, metricChange, type MetricSlice, type UnifiedMetricRow } from "./unified-metrics";
 import { metricDaysBetween } from "./metric-day";
 
-export const providerSeriesSchema = z.object({
+const originSchema = z.object({ sourceHash: z.string(), sourceUri: z.string(), runId: z.string(), configRevisionId: z.string() });
+type Origin = z.infer<typeof originSchema>;
+
+/** 같은 수집에서 온 날짜는 원천 근거가 같다. 지표마다 표 하나에 한 번만 적고 날짜는 그 순번을 가리킨다. */
+function originIndex(origins: Origin[], { sourceHash, sourceUri, runId, configRevisionId }: Origin) {
+  const found = origins.findIndex((one) => one.sourceHash === sourceHash && one.sourceUri === sourceUri && one.runId === runId && one.configRevisionId === configRevisionId);
+  return found < 0 ? origins.push({ sourceHash, sourceUri, runId, configRevisionId }) - 1 : found;
+}
+
+/** 2027-01-02까지 발행한 보고서는 날짜마다 원천 근거를 반복해 적었다. 발행본은 고치지 않고 읽을 때 지금 형식으로 바꾼다. */
+function withOrigins(raw: unknown) {
+  const series = raw as { origins?: unknown; points?: Array<Origin & Record<string, unknown>> } | null;
+  if (!series || series.origins !== undefined || !Array.isArray(series.points)) return raw;
+  const origins: Origin[] = [];
+  const points = series.points.map(({ sourceHash, sourceUri, runId, configRevisionId, ...point }) => ({ ...point, origin: originIndex(origins, { sourceHash, sourceUri, runId, configRevisionId }) }));
+  return { ...series, origins, points };
+}
+
+export const providerSeriesSchema = z.preprocess(withOrigins, z.object({
   appId: z.string(), appName: z.string(), source: z.string(), account: z.string(), resource: z.string(),
   reportType: z.string(), timeZone: z.string(), metric: unifiedMetricRowSchema.innerType().shape.metric,
   segment: z.string().default(""), assessmentDay: z.string().nullable().default(null),
   currency: z.string().nullable(), unit: z.string(), definition: z.string(),
   weekdayBaseline: z.number().nullable().default(null), weekdayObservations: z.number().int().default(0),
-  points: z.array(z.object({ day: z.string(), value: z.number().nullable(), numerator: z.number().nullable(), denominator: z.number().nullable(), state: unifiedMetricRowSchema.innerType().shape.state, valueStatus: unifiedMetricRowSchema.innerType().shape.valueStatus, sourceHash: z.string(), sourceUri: z.string(), runId: z.string(), configRevisionId: z.string() })),
+  points: z.array(z.object({ day: z.string(), value: z.number().nullable(), numerator: z.number().nullable(), denominator: z.number().nullable(), state: unifiedMetricRowSchema.innerType().shape.state, valueStatus: unifiedMetricRowSchema.innerType().shape.valueStatus, origin: z.number().int().nonnegative() })),
+  origins: z.array(originSchema),
   dimensions: z.array(z.object({ day: z.string(), metric: unifiedMetricRowSchema.innerType().shape.metric, value: z.number().nullable(), labels: z.record(z.string()), currency: z.string().nullable(), state: z.string() })),
   verdict: z.enum(["insufficient", "flat", "observing", "highlight", "lowlight"]),
-}).strict();
+}).strict().refine((series) => series.points.every((point) => point.origin < series.origins.length), "원천 근거가 없는 날짜가 있습니다."));
 export type ProviderSeries = z.infer<typeof providerSeriesSchema>;
 
 export function semanticDimensions(row: UnifiedMetricRow) {
@@ -55,8 +74,8 @@ export async function providerMetricSeries(end: string, db: Prisma.TransactionCl
       const key = JSON.stringify([segment, partition.appId, partition.source, partition.accountId, partition.resourceId, partition.reportType, partition.timeZone, metric, combined.currency]);
       const value = series.get(key) ?? { appId: partition.appId, appName: apps.find((app) => app.id === partition.appId)?.displayName ?? partition.appId,
         source: partition.source, account: partition.accountId, resource: partition.resourceId, reportType: partition.reportType, timeZone: partition.timeZone,
-        metric, segment, assessmentDay: null, currency: combined.currency, unit: METRIC_DICTIONARY[metric].unit, definition: METRIC_DICTIONARY[metric].definition, points: [], dimensions: [], verdict: "insufficient" as const, weekdayBaseline: null, weekdayObservations: 0 };
-      value.points.push({ day: partition.periodStart, value: combined.value, numerator: combined.numerator, denominator: combined.denominator, state: combined.state, valueStatus: combined.valueStatus, sourceHash: partition.sourceHash, sourceUri: partition.sourceUri, runId: partition.runId, configRevisionId: partition.configRevisionId });
+        metric, segment, assessmentDay: null, currency: combined.currency, unit: METRIC_DICTIONARY[metric].unit, definition: METRIC_DICTIONARY[metric].definition, points: [], origins: [], dimensions: [], verdict: "insufficient" as const, weekdayBaseline: null, weekdayObservations: 0 };
+      value.points.push({ day: partition.periodStart, value: combined.value, numerator: combined.numerator, denominator: combined.denominator, state: combined.state, valueStatus: combined.valueStatus, origin: originIndex(value.origins, partition) });
       // 발행 문서는 최신 날짜의 차원 표 200행까지 담고 원천은 별도 보존한다.
       if (value.dimensions.length && value.dimensions[0].day < partition.periodStart) value.dimensions = [];
       if (!value.dimensions.length || value.dimensions[0].day === partition.periodStart) value.dimensions.push(...rows.slice(0, Math.max(0, 200 - value.dimensions.length)).map((row) => ({ day: partition.periodStart, metric, value: row.value, labels: row.dimensions, currency: row.currency, state: row.state })));
