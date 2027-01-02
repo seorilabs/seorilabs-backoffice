@@ -304,8 +304,8 @@ export async function computeRepoSeed(
  */
 export function discoveredIdentity(seed: Pick<AppSeedData, "playPackage" | "iosBundle" | "aitAppName">) {
   return {
-    playPackage: seed.playPackage ?? undefined,
-    iosBundle: seed.iosBundle ?? undefined,
-    aitAppName: seed.aitAppName ?? undefined,
+    playPackage: seed.playPackage || undefined,
+    iosBundle: seed.iosBundle || undefined,
+    aitAppName: seed.aitAppName || undefined,
   };
 }

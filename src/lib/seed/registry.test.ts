@@ -434,4 +434,5 @@ test("스토어 설정 파일이 없으면 탐지가 채운 식별자를 지우�
   }), ORG, REPO);
   assert.ok(withConfig);
   assert.equal(discoveredIdentity(withConfig).playPackage, "com.seorilabs.sample");
+  assert.equal(discoveredIdentity({ ...withConfig, playPackage: "" }).playPackage, undefined, "빈 문자열도 못 찾은 값이다");
 });
